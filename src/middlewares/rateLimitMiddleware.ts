@@ -75,6 +75,19 @@ export const pareamentoLimiter = rateLimit({
 });
 
 /**
+ * Formulário de contato do site institucional (endpoint público, sem token):
+ * generoso pra visitante de verdade preencher de novo se errar algo, apertado
+ * pra não virar canal de spam/flood no banco. Conta por IP.
+ */
+export const contatoSiteLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 8,
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: logBloqueio("contato-site"),
+});
+
+/**
  * Limite para AÇÕES do painel do administrador que criam coisas (empresas): mesmo com o token certo,
  * um token vazado não pode sair cadastrando empresas em massa. Conta por usuário (não por IP).
  * No teste automatizado o limite geral é ignorado, mas este vale (a menos que se peça o contrário).

@@ -7,6 +7,7 @@ import { router } from "./routes";
 import { authRoutes } from "./routes/auth.routes";
 import { authMiddleware } from "./middlewares/authMiddleware";
 import { dispositivoRoutes } from "./routes/dispositivo.routes";
+import { contatoSitePublicoRoutes } from "./routes/contatoSitePublico.routes";
 import { carregarPerfil } from "./middlewares/permissao";
 import { apiLimiter, loginLimiter } from "./middlewares/rateLimitMiddleware";
 import { logger } from "./config/logger";
@@ -21,7 +22,12 @@ app.use(helmet());
 app.use(
   cors({
     origin:["https://frontend-gestao-maquinas.vercel.app","http://localhost:4173",
-      "http://localhost:5173"],
+      "http://localhost:5173",
+      // site institucional (zdmsolutions.com.br) — só chama o /contato-site
+      // público abaixo, mas o CORS é por origem, não por rota: precisa
+      // liberar aqui mesmo não dando token nenhum pra esse domínio.
+      "https://zdmsolutions.com.br", "https://www.zdmsolutions.com.br",
+      "http://localhost:5174"],
     // o total das listagens paginadas vai neste cabeçalho
     exposedHeaders: ["X-Total-Count"],
   })
@@ -68,6 +74,7 @@ app.use(apiLimiter);
 // abaixo de authMiddleware exige token válido.
 app.use("/auth", loginLimiter, authRoutes);
 app.use("/dispositivos", dispositivoRoutes);
+app.use("/contato-site", contatoSitePublicoRoutes);
 
 app.use(authMiddleware);
 
