@@ -287,6 +287,18 @@ async finalizar(
     );
   }
 
+  // O.S. nascida de item reprovado na Inspeção: só finaliza com foto
+  // comprovando a correção — fecha o ciclo "não conforme (com foto) →
+  // corrigido (com foto)" que aparece pro técnico de segurança fiscalizar
+  if (os.veio_de_inspecao) {
+    const temFoto = await this.repo.temAnexoFechamento(id);
+    if (!temFoto) {
+      throw new Error(
+        "Essa O.S. veio de uma inspeção reprovada — anexe uma foto comprovando a correção antes de finalizar"
+      );
+    }
+  }
+
   if ((valor_gasto ?? 0) < 0) {
     throw new Error(
       "Valor gasto não pode ser negativo"

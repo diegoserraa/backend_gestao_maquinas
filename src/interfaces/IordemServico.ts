@@ -41,6 +41,10 @@ export interface IOrdemServico {
   // amarra a O.S. ao plano de manutenção preventiva que a gerou (null =
   // O.S. manual, ou preventiva "legada" pelo campo único da máquina)
   plano_manutencao_id?: number | null;
+
+  // só na leitura (buscarPorId): essa O.S. nasceu de um item reprovado na
+  // Inspeção? Se sim, o frontend exige foto no fechamento antes de finalizar.
+  veio_de_inspecao?: boolean;
 }
 
 export interface IPausaOS {

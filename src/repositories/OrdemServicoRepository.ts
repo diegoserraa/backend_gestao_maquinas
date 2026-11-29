@@ -34,10 +34,27 @@ export class OrdemServicoRepository {
 
   async buscarPorId(id: number, empresaId: string): Promise<IOrdemServico | null> {
     const { rows } = await pool.query(
-      `SELECT *, ${PAUSA_ATUAL}, ${SOLICITANTE} FROM ordens_servico WHERE id = $1 AND empresa_id = $2`,
+      `
+      SELECT *, ${PAUSA_ATUAL}, ${SOLICITANTE},
+        EXISTS(
+          SELECT 1 FROM inspecao_respostas r WHERE r.ordem_servico_id = ordens_servico.id
+        ) AS veio_de_inspecao
+      FROM ordens_servico
+      WHERE id = $1 AND empresa_id = $2
+      `,
       [id, empresaId]
     );
     return rows[0] ?? null;
+  }
+
+  /** Usado só quando a O.S. veio de um item reprovado na Inspeção, pra
+   * exigir foto de fechamento antes de deixar finalizar. */
+  async temAnexoFechamento(osId: number): Promise<boolean> {
+    const { rows } = await pool.query(
+      `SELECT 1 FROM anexos WHERE ordem_servico_id = $1 AND origem = 'OS_FECHAMENTO' LIMIT 1`,
+      [osId]
+    );
+    return rows.length > 0;
   }
 
   async criar(os: IOrdemServico, empresaId: string): Promise<IOrdemServico> {

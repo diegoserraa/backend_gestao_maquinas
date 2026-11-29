@@ -356,4 +356,28 @@ describe("isolamento entre empresas (relatório, foto na O.S., O.S. automática)
     expect(resposta.anexos).toHaveLength(1);
     expect(resposta.os_status).toBe("ABERTA");
   });
+
+  it("não deixa finalizar a O.S. de inspeção sem foto de fechamento", async () => {
+    await comoA(request(app).patch(`/ordens-servico/${osAutomaticaId}/atribuir`)).send({ id_tecnico: fx.A.tecnicoId });
+    await comoTecnicoA(request(app).patch(`/ordens-servico/${osAutomaticaId}/iniciar`));
+
+    const res = await comoTecnicoA(request(app).patch(`/ordens-servico/${osAutomaticaId}/finalizar`)).send({
+      resolucao: "troquei o extintor vencido",
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.message ?? res.body.error).toMatch(/foto/i);
+  });
+
+  it("depois de anexar a foto de fechamento, finaliza normalmente", async () => {
+    await comoTecnicoA(request(app).post("/anexos/upload"))
+      .field("origem", "OS_FECHAMENTO")
+      .field("ordem_servico_id", String(osAutomaticaId))
+      .attach("arquivo", Buffer.from("fake-jpeg-bytes"), { filename: "corrigido.jpg", contentType: "image/jpeg" });
+
+    const res = await comoTecnicoA(request(app).patch(`/ordens-servico/${osAutomaticaId}/finalizar`)).send({
+      resolucao: "troquei o extintor vencido",
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe("FINALIZADA");
+  });
 });
