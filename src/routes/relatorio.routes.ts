@@ -30,4 +30,10 @@ relatorioRoutes.get("/tecnicos/preview", exigir("relatorios.ver"), relatorioCont
 relatorioRoutes.get("/alertas", exigir("relatorios.exportar"), relatorioController.ExportarAlertasMonitoramento);
 relatorioRoutes.get("/alertas/preview", exigir("relatorios.ver"), relatorioController.previewAlertasMonitoramento);
 
+/* =========================
+   INSPEÇÕES DE SEGURANÇA
+========================= */
+relatorioRoutes.get("/inspecoes", exigir("relatorios.exportar"), relatorioController.ExportarInspecoes);
+relatorioRoutes.get("/inspecoes/preview", exigir("relatorios.ver"), relatorioController.previewInspecoes);
+
 export { relatorioRoutes };

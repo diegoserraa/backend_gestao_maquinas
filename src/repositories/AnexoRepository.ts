@@ -9,6 +9,7 @@ export class AnexoRepository {
             (
                 maquina_id,
                 ordem_servico_id,
+                inspecao_resposta_id,
                 nome_arquivo,
                 caminho_arquivo,
                 url_arquivo,
@@ -17,12 +18,13 @@ export class AnexoRepository {
                 empresa_id
             )
             VALUES
-            ($1,$2,$3,$4,$5,$6,$7,$8)
+            ($1,$2,$3,$4,$5,$6,$7,$8,$9)
             RETURNING *
             `,
             [
                 anexo.maquina_id,
                 anexo.ordem_servico_id,
+                anexo.inspecao_resposta_id,
                 anexo.nome_arquivo,
                 anexo.caminho_arquivo,
                 anexo.url_arquivo,
@@ -50,12 +52,23 @@ export class AnexoRepository {
     }
 
     async listarPorOS(osId: number, empresaId: string) {
+        // além dos anexos da própria O.S. (abertura/fechamento), traz também
+        // a foto de evidência de um item de inspeção que gerou essa O.S.
+        // (origem INSPECAO_RESPOSTA, só tem inspecao_resposta_id — não tem
+        // ordem_servico_id direto, por isso o JOIN) — é a mesma foto que o
+        // técnico anexou no checklist, útil pra quem for fiscalizar depois
         const { rows } = await pool.query(
             `
-            SELECT *
-            FROM anexos
-            WHERE ordem_servico_id = $1 AND empresa_id = $2
-            ORDER BY created_at DESC
+            SELECT a.*
+            FROM anexos a
+            WHERE a.empresa_id = $2
+              AND (
+                a.ordem_servico_id = $1
+                OR a.inspecao_resposta_id IN (
+                    SELECT id FROM inspecao_respostas WHERE ordem_servico_id = $1
+                )
+              )
+            ORDER BY a.created_at DESC
             `,
             [osId, empresaId]
         );

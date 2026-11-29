@@ -5,10 +5,12 @@ import {
   FiltrosRelatorioMaquina,
   FiltrosRelatorioTecnico,
   FiltrosRelatorioAlerta,
+  FiltrosRelatorioInspecao,
   RelatorioOS,
   RelatorioIndicadorMaquina,
   RelatorioProdutividadeTecnico,
   RelatorioAlertaMonitoramento,
+  RelatorioInspecao,
 } from "../interfaces/Irelatorio";
 
 
@@ -970,6 +972,89 @@ export class RelatorioRepository {
       ${where}
 
       ORDER BY a.aberto_em DESC
+      `,
+      params
+    );
+
+    return rows;
+  }
+
+
+  /* =====================================================
+     RELATÓRIO 5
+     INSPEÇÕES DE SEGURANÇA (uma linha por inspeção)
+  ===================================================== */
+
+  async inspecoesRealizadas(
+    filtros: FiltrosRelatorioInspecao
+  ): Promise<RelatorioInspecao[]> {
+
+    const params: any[] = [filtros.empresaId];
+    const conditions: string[] = [`i.empresa_id = $1`];
+    let paramIndex = 2;
+
+    if (filtros.dataInicial) {
+      conditions.push(`i.criado_em >= $${paramIndex}::date`);
+      params.push(filtros.dataInicial);
+      paramIndex++;
+    }
+
+    if (filtros.dataFinal) {
+      conditions.push(`i.criado_em < ($${paramIndex}::date + INTERVAL '1 day')`);
+      params.push(filtros.dataFinal);
+      paramIndex++;
+    }
+
+    if (filtros.setorId !== undefined && filtros.setorId !== null) {
+      conditions.push(`m.setor_id = $${paramIndex}`);
+      params.push(filtros.setorId);
+      paramIndex++;
+    }
+
+    if (filtros.maquinaId !== undefined && filtros.maquinaId !== null) {
+      conditions.push(`i.maquina_id = $${paramIndex}`);
+      params.push(filtros.maquinaId);
+      paramIndex++;
+    }
+
+    const where = `WHERE ${conditions.join(" AND ")}`;
+
+    const { rows } = await pool.query(
+      `
+      SELECT
+
+        i.id,
+        i.maquina_id,
+        m.nome AS maquina_nome,
+        s.nome AS setor_nome,
+        i.modelo_nome,
+        u.nome AS tecnico_nome,
+        i.criado_em,
+
+        COUNT(r.id)::int AS total_itens,
+        COUNT(*) FILTER (WHERE r.resposta = 'ok')::int AS total_ok,
+        COUNT(*) FILTER (WHERE r.resposta = 'nao_ok')::int AS total_reprovados,
+        COUNT(*) FILTER (WHERE r.resposta = 'nao_se_aplica')::int AS total_na,
+        BOOL_OR(r.ordem_servico_id IS NOT NULL) AS teve_os,
+
+        STRING_AGG(
+          CASE WHEN r.resposta = 'nao_ok'
+            THEN r.pergunta || COALESCE(' — ' || NULLIF(r.observacao, ''), '')
+          END,
+          '; ' ORDER BY r.id
+        ) AS itens_reprovados
+
+      FROM inspecoes i
+
+      JOIN maquinas m ON m.id = i.maquina_id
+      LEFT JOIN setores s ON s.id = m.setor_id
+      LEFT JOIN usuarios u ON u.id = i.tecnico_id
+      LEFT JOIN inspecao_respostas r ON r.inspecao_id = i.id
+
+      ${where}
+
+      GROUP BY i.id, m.nome, s.nome, i.modelo_nome, u.nome, i.criado_em
+      ORDER BY i.criado_em DESC
       `,
       params
     );

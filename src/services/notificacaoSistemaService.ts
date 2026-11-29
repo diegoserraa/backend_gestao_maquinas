@@ -43,20 +43,14 @@ export class NotificacaoSistemaService {
             url
         });
 
-        try {
-
-            await this.pushService.enviarParaUsuario(
-                usuario_id,
-                titulo,
-                mensagem,
-                url
-            );
-
-        } catch(error) {
-
-            log.error({ err: error, usuarioId: usuario_id }, "erro ao enviar push");
-
-        }
+        // só o REGISTRO da notificação (acima) precisa estar pronto na
+        // hora — é o que faz ela já aparecer pro usuário com o sino aberto.
+        // O envio de push em si é rede de verdade (às vezes pra uma
+        // inscrição morta) e nunca pode atrasar quem está esperando a ação
+        // principal (abrir/atribuir/pausar/finalizar O.S.) responder.
+        this.pushService
+            .enviarParaUsuario(usuario_id, titulo, mensagem, url)
+            .catch((error) => log.error({ err: error, usuarioId: usuario_id }, "erro ao enviar push"));
 
     }
 

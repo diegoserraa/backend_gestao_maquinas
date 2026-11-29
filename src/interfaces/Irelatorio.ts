@@ -84,6 +84,28 @@ export interface RelatorioAlertaMonitoramento {
   duracao_segundos: number;
 }
 
+/** Reaproveita o mesmo filtro de Indicadores por Máquina (empresa/período/setor/máquina) */
+export type FiltrosRelatorioInspecao = FiltrosRelatorioMaquina;
+
+/** Uma linha por INSPEÇÃO (não por pergunta) — contagens já agregadas,
+ * igual ao resto dos relatórios desse arquivo (ver RelatorioIndicadorMaquina). */
+export interface RelatorioInspecao {
+  id: number;
+  maquina_id: number;
+  maquina_nome: string;
+  setor_nome: string | null;
+  modelo_nome: string;
+  tecnico_nome: string | null;
+  criado_em: Date;
+  total_itens: number;
+  total_ok: number;
+  total_reprovados: number;
+  total_na: number;
+  teve_os: boolean;
+  /** "1. Pergunta — observação; 3. Outra pergunta" — só os itens "nao_ok" */
+  itens_reprovados: string | null;
+}
+
 export interface RelatorioIndicadorMaquina {
   maquina_id: number;
   maquina_nome: string;

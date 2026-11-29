@@ -98,6 +98,18 @@ export const CATALOGO: ModuloDef[] = [
         ],
     },
     {
+        chave: "inspecao",
+        rotulo: "Inspeção",
+        descricao: "Checklist de inspeção de segurança (estilo NR-12)",
+        acesso: "inspecao.ver",
+        acoes: [
+            { chave: "ver", rotulo: "Ver inspeções", descricao: "Ver histórico de inspeções" },
+            { chave: "realizar", rotulo: "Realizar inspeção", descricao: "Preencher um checklist de inspeção", requer: ["inspecao.ver"] },
+            { chave: "configurar_modelos", rotulo: "Configurar modelos", descricao: "Criar/editar modelos de checklist e ativar por máquina", requer: ["inspecao.ver"] },
+            { chave: "abrir_os", rotulo: "Abrir O.S. por não conformidade", descricao: "Gerar uma O.S. a partir de um item reprovado", requer: ["inspecao.ver", "os.criar"] },
+        ],
+    },
+    {
         chave: "setores",
         rotulo: "Setores",
         descricao: "Setores da fábrica",
@@ -276,6 +288,7 @@ export const PADRAO_POR_PAPEL: Record<Exclude<Papel, "ADMIN">, readonly string[]
         "maquinas.ver",
         "os.ver", "os.criar", "os.assumir", "os.iniciar", "os.pausar", "os.finalizar",
         "monitoramento.ver", "monitoramento.resolver_alertas", "monitoramento.abrir_os",
+        "inspecao.ver", "inspecao.realizar", "inspecao.abrir_os",
         "setores.ver",
         "parceiros.ver",
         "anexos.ver", "anexos.enviar"

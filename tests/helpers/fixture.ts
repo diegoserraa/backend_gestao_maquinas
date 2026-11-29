@@ -65,6 +65,10 @@ const TABELAS_POR_EMPRESA = [
   "telemetria_leituras",
   "maquina_parametros",
   "anexos",
+  // inspecao_respostas não tem empresa_id próprio (escopada via inspecao_id
+  // -> inspecoes), limpa via cascade junto com "inspecoes" abaixo
+  "inspecoes",
+  "inspecao_modelos",
   "notificacoes",
   "push_subscriptions",
   "os_pausas",

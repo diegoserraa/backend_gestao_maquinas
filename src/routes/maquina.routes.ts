@@ -3,6 +3,7 @@ import { validarBody, protegerParamsNumericos } from "../middlewares/validate";
 import { exigir, exigirQualquer } from "../middlewares/permissao";
 import { LEITURA_DE_APOIO } from "../permissoes/catalogo";
 import { maquinaSchema, vinculoExternoSchema } from "../schemas/maquina";
+import { inspecaoAtivarSchema } from "../schemas/inspecao";
 import { planoManutencaoSchema, clonarPlanosSchema } from "../schemas/planoManutencao";
 import { MaquinaController } from "../controllers/MaquinaController";
 import { upload } from "../middlewares/uploadMiddleware";
@@ -27,6 +28,11 @@ maquinaRoutes.delete("/:id", exigir("maquinas.excluir"), maquinaController.exclu
 maquinaRoutes.patch("/:id/status", exigir("maquinas.alterar_status"), maquinaController.alternarStatus);
 // ativar/desativar no módulo de Monitoramento (dashboard só mostra quem está ativo aqui)
 maquinaRoutes.patch("/:id/monitoramento", exigir("monitoramento.configurar_limites"), maquinaController.alternarMonitoramento);
+
+// ativar/desativar no módulo de Inspeção + escolher modelo/periodicidade
+// (validação de corpo de verdade aqui, diferente do toggle cru acima: são
+// campos que andam juntos, não um boolean só)
+maquinaRoutes.patch("/:id/inspecao", exigir("inspecao.configurar_modelos"), validarBody(inspecaoAtivarSchema), maquinaController.alternarInspecao);
 
 // "Vincular máquina do cliente" — cadastro enxuto pra quem gerencia o parque
 // em outro sistema e só quer plugar o sensor aqui (mesma permissão da tela

@@ -273,6 +273,48 @@ export class MaquinaRepository {
 
     return rows[0] ?? null;
 }
+    // ativa/desativa a máquina no módulo de Inspeção — irmã de
+    // alternarMonitoramento, mas aqui são 3 colunas juntas (o módulo exige
+    // escolher um modelo + periodicidade opcional na hora de ativar).
+    // proxima_inspecao_em segue o próprio intervaloDias, não
+    // ultima_inspecao_em: sem intervalo, não tem lembrete nenhum (limpa a
+    // data); com intervalo mas SEM data agendada ainda (1ª vez que liga a
+    // periodicidade, mesmo que a máquina já tenha inspeções manuais
+    // antigas), o relógio começa a contar da ativação — não fica parado
+    // esperando a próxima inspeção pra ter uma data. Já tendo uma data
+    // agendada, troca de intervalo não reagenda sozinha (só a próxima
+    // inspeção feita recalcula, igual preventiva). Desativar limpa
+    // modelo/intervalo (quem reativar escolhe de novo — o schema já exige
+    // isso mesmo).
+    async alternarInspecao(
+        id: number,
+        ativo: boolean,
+        modeloId: number | null,
+        intervaloDias: number | null,
+        empresaId: string
+    ): Promise<IMaquina | null> {
+
+        const { rows } = await pool.query(
+            `
+            UPDATE maquinas
+            SET inspecao_ativo = $1,
+                inspecao_modelo_id = $2,
+                inspecao_intervalo_dias = $3,
+                proxima_inspecao_em = CASE
+                    WHEN $3::int IS NULL THEN NULL
+                    WHEN proxima_inspecao_em IS NULL
+                        THEN (CURRENT_DATE + ($3 || ' days')::interval)::date
+                    ELSE proxima_inspecao_em
+                END
+            WHERE id = $4 AND empresa_id = $5
+            RETURNING *
+            `,
+            [ativo, modeloId, intervaloDias, id, empresaId]
+        );
+
+        return rows[0] ?? null;
+    }
+
     async listarOsPorMaquina(maquinaId: number, empresaId: string, apenasDoUsuario: number | null = null): Promise<any[]> {
     const { rows } = await pool.query(
         `

@@ -204,6 +204,24 @@ alternarMonitoramento = async (
         });
     }
 };
+alternarInspecao = async (
+    req: Request,
+    res: Response
+) => {
+    try {
+        const id = Number(req.params.id);
+        const { ativo, modelo_id, intervalo_dias } = req.body;
+
+        const maquina =
+            await this.service.alternarInspecao(id, ativo, modelo_id ?? null, intervalo_dias ?? null, req.empresaId!);
+
+        return res.json(maquina);
+    } catch (error: any) {
+        return res.status(error.status ?? 400).json({
+            message: error.message || "Erro ao atualizar inspeção da máquina",
+        });
+    }
+};
 criarVinculoExterno = async (
     req: Request,
     res: Response

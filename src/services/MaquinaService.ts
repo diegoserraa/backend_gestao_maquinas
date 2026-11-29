@@ -282,6 +282,27 @@ export class MaquinaService {
         return this.repository.alternarMonitoramento(id, ativo, empresaId);
     }
 
+    async alternarInspecao(
+        id: number,
+        ativo: boolean,
+        modeloId: number | null,
+        intervaloDias: number | null,
+        empresaId: string
+    ) {
+        const existente = await this.repository.buscarPorId(id, empresaId);
+
+        if (!existente) {
+            throw new Error("Máquina não encontrada");
+        }
+
+        // desativar limpa modelo/intervalo: quem reativar escolhe de novo
+        // (o schema já exige modelo_id sempre que ativo=true mesmo)
+        const modelo = ativo ? modeloId : null;
+        const intervalo = ativo ? intervaloDias : null;
+
+        return this.repository.alternarInspecao(id, ativo, modelo ?? null, intervalo ?? null, empresaId);
+    }
+
     async criarVinculoExterno(dados: INovoVinculoExterno, empresaId: string) {
         await this.validarSetor(dados.setor_id, empresaId);
         return this.repository.criarVinculoExterno(dados, empresaId);

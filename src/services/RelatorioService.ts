@@ -5,6 +5,7 @@ import {
   FiltrosRelatorioMaquina,
   FiltrosRelatorioTecnico,
   FiltrosRelatorioAlerta,
+  FiltrosRelatorioInspecao,
 } from "../interfaces/Irelatorio";
 
 import {
@@ -1090,6 +1091,93 @@ export class RelatorioService {
       }
     ).format(new Date(data));
 
+  }
+
+
+  /* =====================================================
+     INSPEÇÕES DE SEGURANÇA
+  ===================================================== */
+
+  async previewInspecoes(filtros: FiltrosRelatorioInspecao) {
+    return this.repository.inspecoesRealizadas(filtros);
+  }
+
+  async ExportarInspecoes(filtros: FiltrosRelatorioInspecao): Promise<ExcelJS.Buffer> {
+    const dados = await this.repository.inspecoesRealizadas(filtros);
+
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = "Sistema de Manutenção";
+    workbook.created = new Date();
+
+    const worksheet = workbook.addWorksheet("Inspeções");
+
+    worksheet.mergeCells("A1:J1");
+    const titulo = worksheet.getCell("A1");
+    titulo.value = "Inspeções de Segurança";
+    titulo.font = { bold: true, size: 16 };
+    titulo.alignment = { horizontal: "center", vertical: "middle" };
+    worksheet.getRow(1).height = 28;
+
+    worksheet.columns = [
+      { key: "maquina_nome", width: 25 },
+      { key: "setor_nome", width: 18 },
+      { key: "modelo_nome", width: 20 },
+      { key: "tecnico_nome", width: 20 },
+      { key: "criado_em", width: 18 },
+      { key: "total_itens", width: 10 },
+      { key: "total_ok", width: 10 },
+      { key: "total_reprovados", width: 12 },
+      { key: "total_na", width: 10 },
+      { key: "teve_os", width: 12 },
+      { key: "itens_reprovados", width: 60 },
+    ];
+
+    const headerRow = worksheet.getRow(2);
+    headerRow.values = [
+      "Máquina",
+      "Setor",
+      "Modelo (checklist)",
+      "Técnico",
+      "Data",
+      "Itens",
+      "OK",
+      "Reprovados",
+      "N/A",
+      "Virou O.S.?",
+      "Itens reprovados",
+    ];
+    headerRow.font = { bold: true };
+    headerRow.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+    headerRow.height = 32;
+
+    dados.forEach((item) => {
+      const row = worksheet.addRow({
+        maquina_nome: item.maquina_nome,
+        setor_nome: item.setor_nome ?? "-",
+        modelo_nome: item.modelo_nome,
+        tecnico_nome: item.tecnico_nome ?? "-",
+        criado_em: this.formatarDataHora(item.criado_em),
+        total_itens: Number(item.total_itens),
+        total_ok: Number(item.total_ok),
+        total_reprovados: Number(item.total_reprovados),
+        total_na: Number(item.total_na),
+        teve_os: item.teve_os ? "Sim" : "Não",
+        itens_reprovados: item.itens_reprovados ?? "-",
+      });
+
+      row.alignment = { vertical: "middle", wrapText: true };
+
+      // destaque visual pra quem for imprimir/revisar o relatório: reprovado > 0 salta aos olhos
+      if (Number(item.total_reprovados) > 0) {
+        const celulaReprovados = row.getCell("total_reprovados");
+        celulaReprovados.font = { bold: true, color: { argb: "FFB91C1C" } };
+      }
+    });
+
+    worksheet.autoFilter = { from: "A2", to: "K2" };
+    worksheet.views = [{ state: "frozen", ySplit: 2 }];
+
+    return workbook.xlsx.writeBuffer();
   }
 
 }

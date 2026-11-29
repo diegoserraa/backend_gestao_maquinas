@@ -15,6 +15,15 @@ export interface IMaquina {
     // módulo "Monitoramento" independente: máquina só aparece no dashboard
     // depois de ativada aqui manualmente (ver TelemetriaRepository.listarAtual)
     monitoramento_ativo?: boolean;
+    // módulo "Inspeção" independente, mesmo princípio do monitoramento_ativo
+    inspecao_ativo?: boolean;
+    inspecao_modelo_id?: number | null;
+    // periodicidade opcional do lembrete de inspeção (NULL = sem lembrete) —
+    // mesmo padrão de intervalo_manutencao_dias/ultima_manutencao/proxima_manutencao
+    inspecao_intervalo_dias?: number | null;
+    ultima_inspecao_em?: Date | string | null;
+    proxima_inspecao_em?: Date | string | null;
+    inspecao_ultima_notificacao_em?: Date | string | null;
     // preenchido só quando a máquina veio de "vincular máquina do cliente"
     // (ver IMaquinaVinculoExterno) — null pra cadastro normal
     referencia_externa?: string | null;

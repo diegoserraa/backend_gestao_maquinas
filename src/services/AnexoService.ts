@@ -2,15 +2,20 @@ import { supabase } from "../config/supabase";
 import { AnexoRepository } from "../repositories/AnexoRepository";
 import { MaquinaRepository } from "../repositories/MaquinaRepository";
 import { OrdemServicoRepository } from "../repositories/OrdemServicoRepository";
+import { InspecaoRepository } from "../repositories/InspecaoRepository";
+import { logger } from "../config/logger";
+
+const log = logger.child({ modulo: "anexo" });
 
 export class AnexoService {
     private repository = new AnexoRepository();
     private maquinaRepository = new MaquinaRepository();
     private ordemServicoRepository = new OrdemServicoRepository();
+    private inspecaoRepository = new InspecaoRepository();
 
-    // o anexo só pode apontar pra máquina/O.S. da mesma empresa
+    // o anexo só pode apontar pra máquina/O.S./resposta de inspeção da mesma empresa
     private async validarAlvo(
-        dados: { maquina_id?: number; ordem_servico_id?: number },
+        dados: { maquina_id?: number; ordem_servico_id?: number; inspecao_resposta_id?: number },
         empresaId: string
     ) {
         if (dados.maquina_id != null) {
@@ -21,6 +26,11 @@ export class AnexoService {
         if (dados.ordem_servico_id != null) {
             const os = await this.ordemServicoRepository.buscarPorId(Number(dados.ordem_servico_id), empresaId);
             if (!os) throw new Error("Ordem de serviço não encontrada");
+        }
+
+        if (dados.inspecao_resposta_id != null) {
+            const resposta = await this.inspecaoRepository.buscarResposta(Number(dados.inspecao_resposta_id), empresaId);
+            if (!resposta) throw new Error("Resposta de inspeção não encontrada");
         }
     }
 
@@ -34,6 +44,9 @@ export class AnexoService {
 
             case "OS_FECHAMENTO":
                 return `os-fechamento/${dados.ordem_servico_id}`;
+
+            case "INSPECAO_RESPOSTA":
+                return `inspecao-resposta/${dados.inspecao_resposta_id}`;
 
             default:
                 throw new Error("Origem inválida");
@@ -54,7 +67,8 @@ export class AnexoService {
         dados: {
             maquina_id?: number;
             ordem_servico_id?: number;
-            origem: "MAQUINA" | "OS_ABERTURA" | "OS_FECHAMENTO";
+            inspecao_resposta_id?: number;
+            origem: "MAQUINA" | "OS_ABERTURA" | "OS_FECHAMENTO" | "INSPECAO_RESPOSTA";
         },
         file: Express.Multer.File,
         empresaId: string
@@ -73,7 +87,8 @@ export class AnexoService {
         ];
 
         if (!permitidos.includes(file.mimetype)) {
-            throw new Error("Tipo de arquivo não permitido");
+            log.warn({ mimetype: file.mimetype, originalname: file.originalname, origem: dados.origem }, "upload rejeitado: tipo de arquivo não permitido");
+            throw new Error(`Tipo de arquivo não permitido: ${file.mimetype}`);
         }
 
         await this.validarAlvo(dados, empresaId);
@@ -95,7 +110,11 @@ export class AnexoService {
             });
 
         if (error) {
-            throw new Error("Erro ao enviar arquivo");
+            // antes isso descartava a mensagem real do Supabase Storage (mime
+            // bloqueado no bucket, payload grande demais, policy de RLS etc.)
+            // e trocava por um genérico — impossível diagnosticar de fora
+            log.error({ err: error, filePath, mimetype: file.mimetype, tamanho: file.buffer.length }, "erro ao enviar arquivo pro storage");
+            throw new Error(`Erro ao enviar arquivo: ${error.message}`);
         }
 
         const { data } = supabase.storage
@@ -105,6 +124,7 @@ export class AnexoService {
         return this.repository.criar({
             maquina_id: dados.maquina_id ?? null,
             ordem_servico_id: dados.ordem_servico_id ?? null,
+            inspecao_resposta_id: dados.inspecao_resposta_id ?? null,
 
             nome_arquivo: file.originalname,
             caminho_arquivo: filePath,

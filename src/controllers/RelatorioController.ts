@@ -351,4 +351,50 @@ export class RelatorioController {
 
     return res.json(dados);
   };
+
+
+  /* =====================================================
+     INSPEÇÕES DE SEGURANÇA
+  ===================================================== */
+
+  ExportarInspecoes = async (req: Request, res: Response) => {
+    const { dataInicial, dataFinal, setorId, maquinaId } = req.query;
+
+    const filtros = {
+      empresaId: req.empresaId!,
+      dataInicial: dataInicial ? String(dataInicial) : undefined,
+      dataFinal: dataFinal ? String(dataFinal) : undefined,
+      setorId: setorId !== undefined && setorId !== null ? Number(setorId) : undefined,
+      maquinaId: maquinaId !== undefined && maquinaId !== null ? Number(maquinaId) : undefined,
+    };
+
+    const arquivo = await this.service.ExportarInspecoes(filtros);
+
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    res.setHeader(
+      "Content-Disposition",
+      'attachment; filename="inspecoes-de-seguranca.xlsx"'
+    );
+
+    return res.send(arquivo);
+  };
+
+  previewInspecoes = async (req: Request, res: Response) => {
+    const { dataInicial, dataFinal, setorId, maquinaId } = req.query;
+
+    const filtros = {
+      empresaId: req.empresaId!,
+      dataInicial: dataInicial ? String(dataInicial) : undefined,
+      dataFinal: dataFinal ? String(dataFinal) : undefined,
+      setorId: setorId !== undefined && setorId !== null ? Number(setorId) : undefined,
+      maquinaId: maquinaId !== undefined && maquinaId !== null ? Number(maquinaId) : undefined,
+    };
+
+    const dados = await this.service.previewInspecoes(filtros);
+
+    return res.json(dados);
+  };
 }

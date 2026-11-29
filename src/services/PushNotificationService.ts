@@ -41,7 +41,10 @@ export class PushNotificationService {
             url: url ?? "/"
         });
 
-        for (const subscription of subscriptions) {
+        // em paralelo (não em série): um usuário com várias inscrições velhas
+        // (celular trocado, PWA reinstalado) não pode fazer a notificação de
+        // todo mundo demorar — cada envio já tem o próprio try/catch
+        await Promise.allSettled(subscriptions.map(async (subscription) => {
 
             try {
 
@@ -60,11 +63,20 @@ export class PushNotificationService {
 
             } catch (error: any) {
 
-                log.error({ err: error, usuarioId: usuario_id }, "erro ao enviar push");
+                // 410 Gone / 404: a inscrição morreu de vez (app desinstalado,
+                // dados do navegador limpos) — sem apagar, toda notificação
+                // futura pra esse usuário paga de novo o custo de tentar essa
+                // mesma inscrição morta, pra sempre
+                if ((error?.statusCode === 410 || error?.statusCode === 404) && subscription.id) {
+                    await this.repository.excluir(subscription.id, usuario_id).catch(() => undefined);
+                    log.info({ usuarioId: usuario_id }, "inscrição de push expirada removida");
+                } else {
+                    log.error({ err: error, usuarioId: usuario_id }, "erro ao enviar push");
+                }
 
             }
 
-        }
+        }));
 
     }
 

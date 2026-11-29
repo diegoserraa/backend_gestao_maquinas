@@ -187,6 +187,19 @@ const casos: Caso[] = [
   { nome: "resolver alerta", permissao: "monitoramento.resolver_alertas", preparar: async () => ({ metodo: "patch", url: "/monitoramento/alertas/2147483000/resolver" }) },
   { nome: "abrir O.S. pelo alerta", permissao: "monitoramento.abrir_os", preparar: async () => ({ metodo: "post", url: "/monitoramento/alertas/2147483000/abrir-os", corpo: {} }) },
 
+  { nome: "GET /inspecao (histórico)", permissao: "inspecao.ver", preparar: async () => ({ metodo: "get", url: "/inspecao" }) },
+  {
+    nome: "POST /inspecao/modelos",
+    permissao: "inspecao.configurar_modelos",
+    preparar: async () => ({ metodo: "post", url: "/inspecao/modelos", corpo: { nome: `${fx.A.marcador}_insp_${unico()}`, itens: [{ ordem: 1, pergunta: "x?" }] } }),
+  },
+  {
+    nome: "POST /inspecao (realizar)",
+    permissao: "inspecao.realizar",
+    preparar: async () => ({ metodo: "post", url: "/inspecao", corpo: { maquina_id: 2147483000, modelo_id: 2147483000, respostas: [{ pergunta: "x?", resposta: "ok" }] } }),
+  },
+  { nome: "abrir O.S. por item reprovado", permissao: "inspecao.abrir_os", preparar: async () => ({ metodo: "post", url: "/inspecao/respostas/2147483000/abrir-os", corpo: {} }) },
+
   { nome: "POST /setores", permissao: "setores.criar", preparar: async () => ({ metodo: "post", url: "/setores", corpo: { nome: `${fx.A.marcador}_s_${unico()}` } }) },
   { nome: "PUT /setores/:id", permissao: "setores.editar", preparar: async () => ({ metodo: "put", url: `/setores/${await novoSetor()}`, corpo: { nome: `${fx.A.marcador}_s_${unico()}` } }) },
   { nome: "DELETE /setores/:id", permissao: "setores.excluir", preparar: async () => ({ metodo: "delete", url: `/setores/${await novoSetor()}` }) },
