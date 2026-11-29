@@ -1037,6 +1037,14 @@ export class RelatorioRepository {
         COUNT(*) FILTER (WHERE r.resposta = 'nao_se_aplica')::int AS total_na,
         BOOL_OR(r.ordem_servico_id IS NOT NULL) AS teve_os,
 
+        -- contagem por status das O.S. ligadas (uma inspeção pode ter mais de
+        -- um item reprovado, cada um com a própria O.S.) — dá pra montar uma
+        -- "situação" única e objetiva (pendente/resolvida/cancelada) sem
+        -- quem olha o relatório precisar abrir cada O.S. uma por uma
+        COUNT(DISTINCT os.id) FILTER (WHERE os.status NOT IN ('FINALIZADA', 'CANCELADA'))::int AS os_pendentes,
+        COUNT(DISTINCT os.id) FILTER (WHERE os.status = 'FINALIZADA')::int AS os_finalizadas,
+        COUNT(DISTINCT os.id) FILTER (WHERE os.status = 'CANCELADA')::int AS os_canceladas,
+
         STRING_AGG(
           CASE WHEN r.resposta = 'nao_ok'
             THEN r.pergunta || COALESCE(' — ' || NULLIF(r.observacao, ''), '')
@@ -1050,6 +1058,7 @@ export class RelatorioRepository {
       LEFT JOIN setores s ON s.id = m.setor_id
       LEFT JOIN usuarios u ON u.id = i.tecnico_id
       LEFT JOIN inspecao_respostas r ON r.inspecao_id = i.id
+      LEFT JOIN ordens_servico os ON os.id = r.ordem_servico_id
 
       ${where}
 

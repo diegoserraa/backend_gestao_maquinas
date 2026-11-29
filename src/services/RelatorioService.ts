@@ -1098,12 +1098,31 @@ export class RelatorioService {
      INSPEÇÕES DE SEGURANÇA
   ===================================================== */
 
+  // uma palavra só, objetiva, pra gestor/diretor/técnico bater o olho e
+  // entender a situação sem abrir cada O.S. uma por uma
+  private calcularSituacao(item: {
+    total_reprovados: number;
+    os_pendentes: number;
+    os_finalizadas: number;
+    os_canceladas: number;
+  }): "ok" | "pendente" | "resolvida" | "cancelada" | "sem_os" {
+    if (Number(item.total_reprovados) === 0) return "ok";
+    if (Number(item.os_pendentes) > 0) return "pendente";
+    if (Number(item.os_finalizadas) > 0) return "resolvida";
+    if (Number(item.os_canceladas) > 0) return "cancelada";
+    return "sem_os";
+  }
+
   async previewInspecoes(filtros: FiltrosRelatorioInspecao) {
-    return this.repository.inspecoesRealizadas(filtros);
+    const dados = await this.repository.inspecoesRealizadas(filtros);
+    return dados.map((item) => ({ ...item, situacao: this.calcularSituacao(item) }));
   }
 
   async ExportarInspecoes(filtros: FiltrosRelatorioInspecao): Promise<ExcelJS.Buffer> {
-    const dados = await this.repository.inspecoesRealizadas(filtros);
+    const dados = (await this.repository.inspecoesRealizadas(filtros)).map((item) => ({
+      ...item,
+      situacao: this.calcularSituacao(item),
+    }));
 
     const workbook = new ExcelJS.Workbook();
     workbook.creator = "Sistema de Manutenção";
@@ -1111,7 +1130,7 @@ export class RelatorioService {
 
     const worksheet = workbook.addWorksheet("Inspeções");
 
-    worksheet.mergeCells("A1:J1");
+    worksheet.mergeCells("A1:K1");
     const titulo = worksheet.getCell("A1");
     titulo.value = "Inspeções de Segurança";
     titulo.font = { bold: true, size: 16 };
@@ -1128,7 +1147,7 @@ export class RelatorioService {
       { key: "total_ok", width: 10 },
       { key: "total_reprovados", width: 12 },
       { key: "total_na", width: 10 },
-      { key: "teve_os", width: 12 },
+      { key: "situacao", width: 14 },
       { key: "itens_reprovados", width: 60 },
     ];
 
@@ -1143,12 +1162,30 @@ export class RelatorioService {
       "OK",
       "Reprovados",
       "N/A",
-      "Virou O.S.?",
+      "Situação",
       "Itens reprovados",
     ];
     headerRow.font = { bold: true };
     headerRow.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
     headerRow.height = 32;
+
+    const ROTULO_SITUACAO: Record<string, string> = {
+      ok: "OK",
+      pendente: "Pendente",
+      resolvida: "Resolvida",
+      cancelada: "Cancelada",
+      sem_os: "Sem O.S.",
+    };
+
+    // cor por situação — a mesma lógica do badge na tela (pendente salta
+    // aos olhos, resolvida tranquiliza, sem_os ainda precisa de alguém agir)
+    const COR_SITUACAO: Record<string, string> = {
+      ok: "FF15803D",
+      pendente: "FFB91C1C",
+      resolvida: "FF15803D",
+      cancelada: "FF64748B",
+      sem_os: "FFB45309",
+    };
 
     dados.forEach((item) => {
       const row = worksheet.addRow({
@@ -1161,11 +1198,14 @@ export class RelatorioService {
         total_ok: Number(item.total_ok),
         total_reprovados: Number(item.total_reprovados),
         total_na: Number(item.total_na),
-        teve_os: item.teve_os ? "Sim" : "Não",
+        situacao: ROTULO_SITUACAO[item.situacao] ?? item.situacao,
         itens_reprovados: item.itens_reprovados ?? "-",
       });
 
       row.alignment = { vertical: "middle", wrapText: true };
+
+      const celulaSituacao = row.getCell("situacao");
+      celulaSituacao.font = { bold: true, color: { argb: COR_SITUACAO[item.situacao] ?? "FF334155" } };
 
       // destaque visual pra quem for imprimir/revisar o relatório: reprovado > 0 salta aos olhos
       if (Number(item.total_reprovados) > 0) {

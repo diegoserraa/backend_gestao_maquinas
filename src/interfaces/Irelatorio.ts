@@ -102,8 +102,13 @@ export interface RelatorioInspecao {
   total_reprovados: number;
   total_na: number;
   teve_os: boolean;
+  os_pendentes: number;
+  os_finalizadas: number;
+  os_canceladas: number;
   /** "1. Pergunta — observação; 3. Outra pergunta" — só os itens "nao_ok" */
   itens_reprovados: string | null;
+  /** derivado, não vem do banco — ver RelatorioService.calcularSituacao */
+  situacao: "ok" | "pendente" | "resolvida" | "cancelada" | "sem_os";
 }
 
 export interface RelatorioIndicadorMaquina {
