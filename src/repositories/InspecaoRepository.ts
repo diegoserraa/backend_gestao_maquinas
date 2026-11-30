@@ -187,4 +187,45 @@ export class InspecaoRepository {
             [maquinaId, empresaId]
         );
     }
+
+    /** Item reprovado numa inspeção anterior dessa máquina cuja O.S. ainda
+     * não foi resolvida — enquanto existir, a máquina não pode ser
+     * reinspecionada (decisão do usuário: força corrigir antes de
+     * reinspecionar, em vez de deixar "lavar" o problema numa checagem nova). */
+    async buscarPendenciaAberta(maquinaId: number, empresaId: string): Promise<any | null> {
+        const { rows } = await pool.query(
+            `
+            SELECT r.id AS resposta_id, r.pergunta, os.id AS ordem_servico_id, os.status AS os_status
+            FROM inspecao_respostas r
+            JOIN inspecoes i ON i.id = r.inspecao_id
+            JOIN ordens_servico os ON os.id = r.ordem_servico_id
+            WHERE i.maquina_id = $1 AND i.empresa_id = $2
+              AND os.status NOT IN ('FINALIZADA', 'CANCELADA')
+            ORDER BY r.id DESC
+            LIMIT 1
+            `,
+            [maquinaId, empresaId]
+        );
+        return rows[0] ?? null;
+    }
+
+    /** Última inspeção SEM nenhum item reprovado feita nesse mês calendário —
+     * só pra avisar ("já foi feita"), nunca bloqueia nada. */
+    async buscarUltimaInspecaoOkNoMes(maquinaId: number, empresaId: string): Promise<any | null> {
+        const { rows } = await pool.query(
+            `
+            SELECT i.id, i.criado_em
+            FROM inspecoes i
+            WHERE i.maquina_id = $1 AND i.empresa_id = $2
+              AND i.criado_em >= date_trunc('month', CURRENT_DATE)
+              AND NOT EXISTS (
+                SELECT 1 FROM inspecao_respostas r WHERE r.inspecao_id = i.id AND r.resposta = 'nao_ok'
+              )
+            ORDER BY i.criado_em DESC
+            LIMIT 1
+            `,
+            [maquinaId, empresaId]
+        );
+        return rows[0] ?? null;
+    }
 }

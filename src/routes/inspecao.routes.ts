@@ -25,6 +25,7 @@ inspecaoRoutes.put("/modelos/:id", configurar, validarBody(inspecaoModeloSchema)
 inspecaoRoutes.delete("/modelos/:id", configurar, mc.excluir);
 
 inspecaoRoutes.get("/", ver, c.listarHistorico);
+inspecaoRoutes.get("/maquina/:maquinaId/status", exigir("inspecao.realizar"), c.statusParaNovaInspecao);
 inspecaoRoutes.get("/:id", ver, c.detalhar);
 inspecaoRoutes.post("/", exigir("inspecao.realizar"), validarBody(inspecaoCriarSchema), c.criar);
 inspecaoRoutes.post("/respostas/:id/abrir-os", exigir("inspecao.abrir_os"), validarBody(inspecaoAbrirOsSchema), c.abrirOS);

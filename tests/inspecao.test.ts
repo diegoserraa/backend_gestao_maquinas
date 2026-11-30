@@ -103,6 +103,7 @@ describe("realizar inspeção e abrir O.S. de item reprovado", () => {
   let modeloId: number;
   let inspecaoId: number;
   let respostaReprovadaId: number;
+  let osAbertaId: number;
 
   beforeAll(async () => {
     const modelo = await comoA(request(app).post("/inspecao/modelos")).send({
@@ -173,6 +174,7 @@ describe("realizar inspeção e abrir O.S. de item reprovado", () => {
     const res = await comoTecnicoA(request(app).post(`/inspecao/respostas/${respostaReprovadaId}/abrir-os`)).send({});
     expect(res.status).toBe(201);
     expect(res.body.ordem_servico_id).toBeTruthy();
+    osAbertaId = res.body.ordem_servico_id;
 
     const { rows } = await pool.query(
       `SELECT tipo_manutencao FROM ordens_servico WHERE id = $1`,
@@ -187,6 +189,19 @@ describe("realizar inspeção e abrir O.S. de item reprovado", () => {
   it("não deixa abrir O.S. duas vezes do mesmo item", async () => {
     const res = await comoTecnicoA(request(app).post(`/inspecao/respostas/${respostaReprovadaId}/abrir-os`)).send({});
     expect(res.status).not.toBe(201);
+  });
+
+  it("resolve a O.S. aberta (com foto de fechamento), liberando a máquina pra próximas inspeções deste arquivo", async () => {
+    await comoA(request(app).patch(`/ordens-servico/${osAbertaId}/atribuir`)).send({ id_tecnico: fx.A.tecnicoId });
+    await comoTecnicoA(request(app).patch(`/ordens-servico/${osAbertaId}/iniciar`));
+    await comoTecnicoA(request(app).post("/anexos/upload"))
+      .field("origem", "OS_FECHAMENTO")
+      .field("ordem_servico_id", String(osAbertaId))
+      .attach("arquivo", Buffer.from("fake-jpeg-bytes"), { filename: "corrigido.jpg", contentType: "image/jpeg" });
+    const res = await comoTecnicoA(request(app).patch(`/ordens-servico/${osAbertaId}/finalizar`)).send({
+      resolucao: "cabo trocado",
+    });
+    expect(res.status).toBe(200);
   });
 });
 
@@ -224,6 +239,18 @@ describe("abrir_os_automatico (política do modelo)", () => {
 
     const os = await pool.query(`SELECT tipo_manutencao FROM ordens_servico WHERE id = $1`, [reprovada.ordem_servico_id]);
     expect(os.rows[0].tipo_manutencao).toBe("CORRETIVA");
+
+    // resolve já aqui (com foto de fechamento, por vir de inspeção) pra não
+    // deixar pendência aberta bloqueando os próximos testes deste arquivo
+    await comoA(request(app).patch(`/ordens-servico/${reprovada.ordem_servico_id}/atribuir`)).send({ id_tecnico: fx.A.tecnicoId });
+    await comoTecnicoA(request(app).patch(`/ordens-servico/${reprovada.ordem_servico_id}/iniciar`));
+    await comoTecnicoA(request(app).post("/anexos/upload"))
+      .field("origem", "OS_FECHAMENTO")
+      .field("ordem_servico_id", String(reprovada.ordem_servico_id))
+      .attach("arquivo", Buffer.from("fake-jpeg-bytes"), { filename: "corrigido.jpg", contentType: "image/jpeg" });
+    await comoTecnicoA(request(app).patch(`/ordens-servico/${reprovada.ordem_servico_id}/finalizar`)).send({
+      resolucao: "grade reapertada",
+    });
   });
 
   it("modelo com abrir_os_automatico=false (padrão) NÃO abre O.S. sozinha", async () => {
@@ -379,5 +406,86 @@ describe("isolamento entre empresas (relatório, foto na O.S., O.S. automática)
     });
     expect(res.status).toBe(200);
     expect(res.body.status).toBe("FINALIZADA");
+  });
+});
+
+describe("pendência bloqueia reinspeção, mas só avisa quando já feita no mês", () => {
+  let modeloId: number;
+  let osPendenteId: number;
+
+  beforeAll(async () => {
+    const modelo = await comoA(request(app).post("/inspecao/modelos")).send({
+      nome: `${fx.A.marcador}_modelo_pendencia`,
+      itens: [{ ordem: 1, pergunta: "Guarda-corpo está firme?" }],
+    });
+    modeloId = modelo.body.id;
+
+    await comoA(request(app).patch(`/maquinas/${fx.A.maquinaId}/inspecao`)).send({
+      ativo: true,
+      modelo_id: modeloId,
+    });
+
+    const inspecao = await comoTecnicoA(request(app).post("/inspecao")).send({
+      maquina_id: fx.A.maquinaId,
+      modelo_id: modeloId,
+      respostas: [{ pergunta: "Guarda-corpo está firme?", resposta: "nao_ok", observacao: "solto" }],
+    });
+    const respostaId = inspecao.body.respostas[0].id;
+
+    const abriu = await comoTecnicoA(request(app).post(`/inspecao/respostas/${respostaId}/abrir-os`)).send({});
+    osPendenteId = abriu.body.ordem_servico_id;
+  });
+
+  it("status acusa a pendência", async () => {
+    const res = await comoTecnicoA(request(app).get(`/inspecao/maquina/${fx.A.maquinaId}/status`));
+    expect(res.status).toBe(200);
+    expect(res.body.pendencia).toBeTruthy();
+    expect(res.body.pendencia.ordem_servico_id).toBe(osPendenteId);
+  });
+
+  it("bloqueia nova inspeção enquanto a O.S. estiver aberta (400)", async () => {
+    const res = await comoTecnicoA(request(app).post("/inspecao")).send({
+      maquina_id: fx.A.maquinaId,
+      modelo_id: modeloId,
+      respostas: [{ pergunta: "Guarda-corpo está firme?", resposta: "ok" }],
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(new RegExp(`O\\.S\\. #${osPendenteId}`));
+  });
+
+  it("depois de resolver a O.S. (com foto), libera a reinspeção e some a pendência", async () => {
+    await comoA(request(app).patch(`/ordens-servico/${osPendenteId}/atribuir`)).send({ id_tecnico: fx.A.tecnicoId });
+    await comoTecnicoA(request(app).patch(`/ordens-servico/${osPendenteId}/iniciar`));
+    await comoTecnicoA(request(app).post("/anexos/upload"))
+      .field("origem", "OS_FECHAMENTO")
+      .field("ordem_servico_id", String(osPendenteId))
+      .attach("arquivo", Buffer.from("fake-jpeg-bytes"), { filename: "corrigido.jpg", contentType: "image/jpeg" });
+    const fin = await comoTecnicoA(request(app).patch(`/ordens-servico/${osPendenteId}/finalizar`)).send({
+      resolucao: "apertei o guarda-corpo",
+    });
+    expect(fin.status).toBe(200);
+
+    const status = await comoTecnicoA(request(app).get(`/inspecao/maquina/${fx.A.maquinaId}/status`));
+    expect(status.body.pendencia).toBeNull();
+
+    const res = await comoTecnicoA(request(app).post("/inspecao")).send({
+      maquina_id: fx.A.maquinaId,
+      modelo_id: modeloId,
+      respostas: [{ pergunta: "Guarda-corpo está firme?", resposta: "ok" }],
+    });
+    expect(res.status).toBe(201);
+  });
+
+  it("sem pendência, mas já feita no mês: status avisa (data preenchida) sem bloquear nenhuma nova inspeção", async () => {
+    const status = await comoTecnicoA(request(app).get(`/inspecao/maquina/${fx.A.maquinaId}/status`));
+    expect(status.body.pendencia).toBeNull();
+    expect(status.body.ja_feita_no_mes_em).toBeTruthy();
+
+    const res = await comoTecnicoA(request(app).post("/inspecao")).send({
+      maquina_id: fx.A.maquinaId,
+      modelo_id: modeloId,
+      respostas: [{ pergunta: "Guarda-corpo está firme?", resposta: "ok" }],
+    });
+    expect(res.status).toBe(201);
   });
 });

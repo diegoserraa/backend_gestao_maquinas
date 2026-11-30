@@ -37,6 +37,22 @@ export class InspecaoService {
         return inspecao;
     }
 
+    /** Consultado pelo front ANTES de abrir o formulário de nova inspeção —
+     * se tiver pendência, bloqueia; se não tiver mas já foi feita esse mês
+     * sem reprovados, só avisa (nunca bloqueia esse segundo caso). */
+    async statusParaNovaInspecao(maquinaId: number, empresaId: string) {
+        const [pendencia, jaFeitaNoMes] = await Promise.all([
+            this.repo.buscarPendenciaAberta(maquinaId, empresaId),
+            this.repo.buscarUltimaInspecaoOkNoMes(maquinaId, empresaId),
+        ]);
+        return {
+            pendencia: pendencia
+                ? { resposta_id: pendencia.resposta_id, pergunta: pendencia.pergunta, ordem_servico_id: pendencia.ordem_servico_id, os_status: pendencia.os_status }
+                : null,
+            ja_feita_no_mes_em: jaFeitaNoMes?.criado_em ?? null,
+        };
+    }
+
     async criar(dados: INovaInspecao, tecnicoId: number, empresaId: string) {
         const maquina = await this.maquinaRepository.buscarPorId(dados.maquina_id, empresaId);
         if (!maquina) throw naoEncontrado("Máquina não encontrada");
@@ -44,6 +60,16 @@ export class InspecaoService {
 
         const modelo = await this.modeloRepo.buscarPorId(dados.modelo_id, empresaId);
         if (!modelo) throw naoEncontrado("Modelo de checklist não encontrado");
+
+        // mesma regra aplicada no backend (não só na tela): enquanto um item
+        // reprovado anterior não tiver a O.S. resolvida, não deixa "lavar"
+        // o problema fazendo um checklist novo
+        const pendencia = await this.repo.buscarPendenciaAberta(dados.maquina_id, empresaId);
+        if (pendencia) {
+            throw invalido(
+                `Essa máquina tem um item reprovado ainda não corrigido ("${pendencia.pergunta}", O.S. #${pendencia.ordem_servico_id}) — resolva antes de inspecionar de novo`
+            );
+        }
 
         const respostas = dados.respostas.map((r) => ({
             pergunta: r.pergunta,

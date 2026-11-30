@@ -25,6 +25,17 @@ export class InspecaoController {
         }
     };
 
+    // GET /inspecao/maquina/:maquinaId/status — consultado antes de abrir o
+    // formulário de nova inspeção (pendência bloqueia, "já feita esse mês" só avisa)
+    statusParaNovaInspecao = async (req: Request, res: Response) => {
+        try {
+            const r = await this.service.statusParaNovaInspecao(Number(req.params.maquinaId), req.empresaId!);
+            return res.json(r);
+        } catch (e: any) {
+            return res.status(e.status ?? 400).json({ message: e.message || "Erro ao consultar status da inspeção" });
+        }
+    };
+
     // POST /inspecao   body: INovaInspecao
     criar = async (req: Request, res: Response) => {
         try {
