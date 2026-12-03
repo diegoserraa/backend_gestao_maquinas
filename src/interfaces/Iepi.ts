@@ -9,6 +9,9 @@ export interface IColaborador {
     ativo?: boolean;
     /** foto de perfil — opcional e mutável (diferente da assinatura da entrega, que é imutável) */
     foto_url?: string | null;
+    /** GHE (Grupo Homogêneo de Exposição) — define quais EPIs são obrigatórios pra esse colaborador */
+    grupo_id?: number | null;
+    grupo_nome?: string | null;
     criado_em?: Date;
 }
 
@@ -83,4 +86,72 @@ export interface INovaEpiEntrega {
         quantidade: number;
         motivo: MotivoEntregaEpi;
     }[];
+}
+
+/** GHE (Grupo Homogêneo de Exposição) — NR-9/PGR: colaboradores com atividade
+ * parecida e mesmo risco, com uma lista fixa de EPIs obrigatórios. */
+export interface IEpiGrupo {
+    id?: number;
+    empresa_id?: string;
+    nome: string;
+    descricao?: string | null;
+    ativo?: boolean;
+    criado_em?: Date;
+    /** ids dos tipos de EPI obrigatórios pra esse grupo */
+    tipo_ids?: number[];
+    /** nomes dos tipos obrigatórios — só preenchido na listagem/leitura, pra exibir sem round-trip extra */
+    tipos_nomes?: string[];
+}
+
+export type StatusConformidadeEpi = "ok" | "vencido" | "faltando";
+
+export interface IItemConformidade {
+    tipo_id: number;
+    tipo_nome: string;
+    status: StatusConformidadeEpi;
+}
+
+export interface IConformidadeColaborador {
+    colaborador_id: number;
+    colaborador_nome: string;
+    matricula: string | null;
+    grupo_id: number;
+    grupo_nome: string;
+    itens: IItemConformidade[];
+    completo: boolean;
+}
+
+/** Relatório de alto nível do módulo — pensado pra responder as perguntas
+ * que auditoria de NR-6/PGR e gestão costumam fazer, além do que o sino de
+ * notificação já cobre (vencido agora): tendência, risco próximo e lacunas
+ * de cadastro. */
+export interface IEpiRelatorio {
+    conformidade: {
+        totalAvaliados: number;
+        completos: number;
+        percentual: number;
+        porGrupo: { grupo_id: number; grupo_nome: string; total: number; completos: number; percentual: number }[];
+    };
+    vencendoEm30Dias: {
+        colaborador_id: number;
+        colaborador_nome: string;
+        matricula: string | null;
+        tipo_id: number;
+        tipo_nome: string;
+        proxima_troca_em: string;
+        dias_restantes: number;
+    }[];
+    caVencidoOuVencendo: {
+        tipo_id: number;
+        tipo_nome: string;
+        ca: string | null;
+        validade_ca: string;
+        status: "vencido" | "vencendo";
+    }[];
+    colaboradoresSemGrupo: number;
+    entregasPorMes: { mes: string; total: number }[];
+    itensCancelados: {
+        total: number;
+        recentes: { colaborador_nome: string; tipo_nome: string; cancelada_em: string; cancelada_motivo: string | null }[];
+    };
 }

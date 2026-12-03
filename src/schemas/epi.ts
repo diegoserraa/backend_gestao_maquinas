@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { inteiroOpcional, inteiroPositivo, textoOpcional } from "./comum";
+import { inteiroOpcional, inteiroPositivo, inteiroPositivoOpcional, textoOpcional } from "./comum";
 
 export const colaboradorSchema = z.object({
     nome: z.string().trim().min(1).max(150),
@@ -7,6 +7,8 @@ export const colaboradorSchema = z.object({
     cargo: textoOpcional(100),
     setor: textoOpcional(100),
     data_admissao: textoOpcional(10), // YYYY-MM-DD
+    // GHE (grupo homogêneo de exposição) — null/ausente = sem grupo definido
+    grupo_id: inteiroPositivoOpcional,
 });
 
 const colaboradorImportacaoItemSchema = z.object({
@@ -63,4 +65,12 @@ export const epiEntregaCriarSchema = z.object({
 
 export const epiItemCancelarSchema = z.object({
     motivo: z.string().trim().min(1).max(300),
+});
+
+/** GHE (grupo homogêneo de exposição) — teto de 50 tipos obrigatórios por
+ * grupo é generoso (nenhuma função de verdade exige tantos EPIs diferentes). */
+export const epiGrupoSchema = z.object({
+    nome: z.string().trim().min(1).max(150),
+    descricao: textoOpcional(300),
+    tipo_ids: z.array(inteiroPositivo).max(50).default([]),
 });

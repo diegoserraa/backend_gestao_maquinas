@@ -6,7 +6,13 @@ export class ColaboradorRepository {
 
     async listar(empresaId: string): Promise<IColaborador[]> {
         const { rows } = await pool.query(
-            `SELECT * FROM colaboradores WHERE empresa_id = $1 ORDER BY ativo DESC, nome`,
+            `
+            SELECT c.*, g.nome AS grupo_nome
+              FROM colaboradores c
+              LEFT JOIN epi_grupos g ON g.id = c.grupo_id
+             WHERE c.empresa_id = $1
+             ORDER BY c.ativo DESC, c.nome
+            `,
             [empresaId]
         );
         return rows;
@@ -14,7 +20,12 @@ export class ColaboradorRepository {
 
     async buscarPorId(id: number, empresaId: string): Promise<IColaborador | null> {
         const { rows } = await pool.query(
-            `SELECT * FROM colaboradores WHERE id = $1 AND empresa_id = $2`,
+            `
+            SELECT c.*, g.nome AS grupo_nome
+              FROM colaboradores c
+              LEFT JOIN epi_grupos g ON g.id = c.grupo_id
+             WHERE c.id = $1 AND c.empresa_id = $2
+            `,
             [id, empresaId]
         );
         return rows[0] ?? null;
@@ -40,11 +51,11 @@ export class ColaboradorRepository {
     async criar(dados: IColaborador, empresaId: string): Promise<IColaborador> {
         const { rows } = await pool.query(
             `
-            INSERT INTO colaboradores (empresa_id, nome, matricula, cargo, setor, data_admissao)
-            VALUES ($1, $2, $3, $4, $5, $6)
+            INSERT INTO colaboradores (empresa_id, nome, matricula, cargo, setor, data_admissao, grupo_id)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
             RETURNING *
             `,
-            [empresaId, dados.nome, dados.matricula ?? null, dados.cargo ?? null, dados.setor ?? null, dados.data_admissao ?? null]
+            [empresaId, dados.nome, dados.matricula ?? null, dados.cargo ?? null, dados.setor ?? null, dados.data_admissao ?? null, dados.grupo_id ?? null]
         );
         return rows[0];
     }
@@ -53,11 +64,11 @@ export class ColaboradorRepository {
         const { rows } = await pool.query(
             `
             UPDATE colaboradores
-            SET nome = $1, matricula = $2, cargo = $3, setor = $4, data_admissao = $5
-            WHERE id = $6 AND empresa_id = $7
+            SET nome = $1, matricula = $2, cargo = $3, setor = $4, data_admissao = $5, grupo_id = $6
+            WHERE id = $7 AND empresa_id = $8
             RETURNING *
             `,
-            [dados.nome, dados.matricula ?? null, dados.cargo ?? null, dados.setor ?? null, dados.data_admissao ?? null, id, empresaId]
+            [dados.nome, dados.matricula ?? null, dados.cargo ?? null, dados.setor ?? null, dados.data_admissao ?? null, dados.grupo_id ?? null, id, empresaId]
         );
         return rows[0] ?? null;
     }

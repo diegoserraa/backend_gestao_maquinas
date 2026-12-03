@@ -1,5 +1,6 @@
 import { supabase } from "../config/supabase";
 import { ColaboradorRepository } from "../repositories/ColaboradorRepository";
+import { EpiGrupoRepository } from "../repositories/EpiGrupoRepository";
 import { IColaborador, IColaboradorImportacao, IResultadoImportacao } from "../interfaces/Iepi";
 import { invalido, naoEncontrado } from "../utils/erros";
 import { logger } from "../config/logger";
@@ -11,6 +12,7 @@ const TIPOS_FOTO_PERMITIDOS = ["image/jpeg", "image/png", "image/webp"];
 export class ColaboradorService {
 
     private repo = new ColaboradorRepository();
+    private repoGrupo = new EpiGrupoRepository();
 
     listar(empresaId: string) {
         return this.repo.listar(empresaId);
@@ -22,7 +24,8 @@ export class ColaboradorService {
         return colaborador;
     }
 
-    criar(dados: IColaborador, empresaId: string) {
+    async criar(dados: IColaborador, empresaId: string) {
+        await this.validarGrupo(dados.grupo_id, empresaId);
         return this.repo.criar(dados, empresaId);
     }
 
@@ -31,9 +34,19 @@ export class ColaboradorService {
     }
 
     async atualizar(id: number, dados: IColaborador, empresaId: string) {
+        await this.validarGrupo(dados.grupo_id, empresaId);
         const atualizado = await this.repo.atualizar(id, dados, empresaId);
         if (!atualizado) throw naoEncontrado("Colaborador não encontrado");
         return atualizado;
+    }
+
+    /** Garante que o GHE informado existe e é da mesma empresa (mesmo
+     * espírito da conferência de tipo_id em outros pontos do módulo). */
+    private async validarGrupo(grupoId: number | null | undefined, empresaId: string): Promise<void> {
+        if (grupoId == null) return;
+        if (!(await this.repoGrupo.existe(grupoId, empresaId))) {
+            throw invalido("Grupo (GHE) informado não existe");
+        }
     }
 
     async alternarStatus(id: number, ativo: boolean, empresaId: string) {

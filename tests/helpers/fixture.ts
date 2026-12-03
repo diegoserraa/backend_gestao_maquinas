@@ -73,6 +73,10 @@ const TABELAS_POR_EMPRESA = [
   // epi_entregas), limpa via cascade junto com "epi_entregas" abaixo
   "epi_entregas",
   "epi_tipos",
+  // epi_grupo_tipos não tem empresa_id próprio (escopado via grupo_id ->
+  // epi_grupos), limpa via cascade junto com "epi_grupos"; colaboradores.grupo_id
+  // é SET NULL ao apagar o grupo, então a ordem aqui não quebra nada
+  "epi_grupos",
   "colaboradores",
   "notificacoes",
   "push_subscriptions",

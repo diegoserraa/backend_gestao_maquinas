@@ -406,3 +406,228 @@ describe("importação em lote de colaboradores (planilha)", () => {
     expect(res.status).toBe(403);
   });
 });
+
+describe("GHE (grupo homogêneo de exposição) e relatório de conformidade", () => {
+  let tipoCapaceteGheId: number;
+  let tipoLuvaGheId: number;
+  let grupoId: number;
+  let colaboradorGheId: number;
+
+  beforeAll(async () => {
+    const capacete = await comoA(request(app).post("/epi/tipos")).send({
+      nome: `${fx.A.marcador}_ghe_capacete`,
+      vida_util_dias: 1,
+    });
+    tipoCapaceteGheId = capacete.body.id;
+
+    const luva = await comoA(request(app).post("/epi/tipos")).send({
+      nome: `${fx.A.marcador}_ghe_luva`,
+    });
+    tipoLuvaGheId = luva.body.id;
+
+    const grupo = await comoA(request(app).post("/epi/grupos")).send({
+      nome: `${fx.A.marcador}_soldadores`,
+      tipo_ids: [tipoCapaceteGheId, tipoLuvaGheId],
+    });
+    grupoId = grupo.body.id;
+
+    const colaborador = await comoA(request(app).post("/epi/colaboradores")).send({
+      nome: `${fx.A.marcador}_colaborador_ghe`,
+      grupo_id: grupoId,
+    });
+    colaboradorGheId = colaborador.body.id;
+  });
+
+  it("técnico não cria grupo (403, sem epi.gerenciar_cadastro por padrão)", async () => {
+    const res = await comoTecnicoA(request(app).post("/epi/grupos")).send({ nome: "tentativa", tipo_ids: [] });
+    expect(res.status).toBe(403);
+  });
+
+  it("não deixa criar grupo com tipo de EPI de outra empresa", async () => {
+    const tipoDeB = await comoB(request(app).post("/epi/tipos")).send({ nome: `${fx.B.marcador}_tipo_b` });
+    const res = await comoA(request(app).post("/epi/grupos")).send({
+      nome: `${fx.A.marcador}_grupo_invalido`,
+      tipo_ids: [tipoDeB.body.id],
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it("não deixa associar colaborador a grupo de outra empresa", async () => {
+    const grupoDeB = await comoB(request(app).post("/epi/grupos")).send({ nome: `${fx.B.marcador}_grupo_b`, tipo_ids: [] });
+    const res = await comoA(request(app).post("/epi/colaboradores")).send({
+      nome: `${fx.A.marcador}_tentativa`,
+      grupo_id: grupoDeB.body.id,
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it("colaborador do grupo sem nenhuma entrega aparece 'faltando' nos dois tipos exigidos", async () => {
+    const res = await comoA(request(app).get(`/epi/conformidade?colaboradorId=${colaboradorGheId}`));
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveLength(1);
+    const registro = res.body[0];
+    expect(registro.completo).toBe(false);
+    expect(registro.itens).toHaveLength(2);
+    expect(registro.itens.every((i: any) => i.status === "faltando")).toBe(true);
+  });
+
+  it("depois de entregar um dos dois tipos, ele vira 'ok' e o outro continua 'faltando'", async () => {
+    await comoTecnicoA(request(app).post("/epi/entregas")).send({
+      colaborador_id: colaboradorGheId,
+      assinatura: ASSINATURA,
+      foto_identidade: FOTO_IDENTIDADE,
+      itens: [{ tipo_id: tipoLuvaGheId, quantidade: 1, motivo: "entrega_inicial" }],
+    });
+
+    const res = await comoA(request(app).get(`/epi/conformidade?colaboradorId=${colaboradorGheId}`));
+    const registro = res.body[0];
+    expect(registro.completo).toBe(false);
+    expect(registro.itens.find((i: any) => i.tipo_id === tipoLuvaGheId).status).toBe("ok");
+    expect(registro.itens.find((i: any) => i.tipo_id === tipoCapaceteGheId).status).toBe("faltando");
+  });
+
+  it("item entregue mas com a troca já vencida aparece 'vencido' — e fica completo quando os dois estão em dia", async () => {
+    const entrega = await comoTecnicoA(request(app).post("/epi/entregas")).send({
+      colaborador_id: colaboradorGheId,
+      assinatura: ASSINATURA,
+      foto_identidade: FOTO_IDENTIDADE,
+      itens: [{ tipo_id: tipoCapaceteGheId, quantidade: 1, motivo: "entrega_inicial" }],
+    });
+    await pool.query(`UPDATE epi_entrega_itens SET proxima_troca_em = CURRENT_DATE - 1 WHERE id = $1`, [entrega.body.itens[0].id]);
+
+    const vencido = await comoA(request(app).get(`/epi/conformidade?colaboradorId=${colaboradorGheId}`));
+    expect(vencido.body[0].itens.find((i: any) => i.tipo_id === tipoCapaceteGheId).status).toBe("vencido");
+    expect(vencido.body[0].completo).toBe(false);
+
+    await pool.query(`UPDATE epi_entrega_itens SET proxima_troca_em = CURRENT_DATE + 30 WHERE id = $1`, [entrega.body.itens[0].id]);
+    const ok = await comoA(request(app).get(`/epi/conformidade?colaboradorId=${colaboradorGheId}`));
+    expect(ok.body[0].completo).toBe(true);
+  });
+
+  it("colaborador INATIVO some do relatório de conformidade", async () => {
+    await comoA(request(app).patch(`/epi/colaboradores/${colaboradorGheId}/status`)).send({ ativo: false });
+    const res = await comoA(request(app).get(`/epi/conformidade?colaboradorId=${colaboradorGheId}`));
+    expect(res.body).toHaveLength(0);
+    await comoA(request(app).patch(`/epi/colaboradores/${colaboradorGheId}/status`)).send({ ativo: true });
+  });
+
+  it("B não vê grupo nem conformidade de A", async () => {
+    const grupo = await comoB(request(app).get(`/epi/grupos/${grupoId}`));
+    expect(grupo.status).not.toBe(200);
+
+    const conf = await comoB(request(app).get(`/epi/conformidade?colaboradorId=${colaboradorGheId}`));
+    expect(conf.body).toHaveLength(0);
+  });
+});
+
+describe("Relatório de alto nível do EPI", () => {
+  it("técnico consegue ver o relatório (epi.ver já basta — não depende de relatorios.ver de outro módulo)", async () => {
+    const res = await comoTecnicoA(request(app).get("/epi/relatorio"));
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveProperty("conformidade");
+    expect(res.body).toHaveProperty("vencendoEm30Dias");
+    expect(res.body).toHaveProperty("caVencidoOuVencendo");
+    expect(res.body).toHaveProperty("colaboradoresSemGrupo");
+    expect(res.body).toHaveProperty("entregasPorMes");
+    expect(res.body).toHaveProperty("itensCancelados");
+  });
+
+  it("entregasPorMes sempre tem 6 meses, incluindo os sem nenhuma entrega (preenchidos com 0)", async () => {
+    const res = await comoA(request(app).get("/epi/relatorio"));
+    expect(res.body.entregasPorMes).toHaveLength(6);
+    const mesAtual = new Date().toISOString().slice(0, 7);
+    const registroMesAtual = res.body.entregasPorMes.find((m: any) => m.mes === mesAtual);
+    expect(registroMesAtual).toBeDefined();
+    // A já fez várias entregas nos testes anteriores deste arquivo, todas no mês atual
+    expect(registroMesAtual.total).toBeGreaterThan(0);
+  });
+
+  it("colaborador sem grupo aumenta a contagem de 'colaboradoresSemGrupo'", async () => {
+    const antes = await comoA(request(app).get("/epi/relatorio"));
+    await comoA(request(app).post("/epi/colaboradores")).send({ nome: `${fx.A.marcador}_sem_grupo_relatorio` });
+    const depois = await comoA(request(app).get("/epi/relatorio"));
+    expect(depois.body.colaboradoresSemGrupo).toBe(antes.body.colaboradoresSemGrupo + 1);
+  });
+
+  it("item vencendo nos próximos 30 dias aparece em 'vencendoEm30Dias', com os dias restantes certos", async () => {
+    const colaborador = await comoA(request(app).post("/epi/colaboradores")).send({ nome: `${fx.A.marcador}_venc30` });
+    const tipo = await comoA(request(app).post("/epi/tipos")).send({ nome: `${fx.A.marcador}_tipo_venc30`, vida_util_dias: 1 });
+    const entrega = await comoTecnicoA(request(app).post("/epi/entregas")).send({
+      colaborador_id: colaborador.body.id,
+      assinatura: ASSINATURA,
+      foto_identidade: FOTO_IDENTIDADE,
+      itens: [{ tipo_id: tipo.body.id, quantidade: 1, motivo: "entrega_inicial" }],
+    });
+    await pool.query(`UPDATE epi_entrega_itens SET proxima_troca_em = CURRENT_DATE + 15 WHERE id = $1`, [entrega.body.itens[0].id]);
+
+    const res = await comoA(request(app).get("/epi/relatorio"));
+    const encontrado = res.body.vencendoEm30Dias.find((v: any) => v.colaborador_id === colaborador.body.id);
+    expect(encontrado).toBeDefined();
+    expect(encontrado.dias_restantes).toBe(15);
+  });
+
+  it("item já vencido NÃO entra em 'vencendoEm30Dias' (isso é o sino, não esse bloco)", async () => {
+    const colaborador = await comoA(request(app).post("/epi/colaboradores")).send({ nome: `${fx.A.marcador}_ja_vencido_rel` });
+    const tipo = await comoA(request(app).post("/epi/tipos")).send({ nome: `${fx.A.marcador}_tipo_ja_vencido_rel`, vida_util_dias: 1 });
+    const entrega = await comoTecnicoA(request(app).post("/epi/entregas")).send({
+      colaborador_id: colaborador.body.id,
+      assinatura: ASSINATURA,
+      foto_identidade: FOTO_IDENTIDADE,
+      itens: [{ tipo_id: tipo.body.id, quantidade: 1, motivo: "entrega_inicial" }],
+    });
+    await pool.query(`UPDATE epi_entrega_itens SET proxima_troca_em = CURRENT_DATE - 1 WHERE id = $1`, [entrega.body.itens[0].id]);
+
+    const res = await comoA(request(app).get("/epi/relatorio"));
+    const encontrado = res.body.vencendoEm30Dias.find((v: any) => v.colaborador_id === colaborador.body.id);
+    expect(encontrado).toBeUndefined();
+  });
+
+  it("CA vencendo nos próximos 30 dias aparece em 'caVencidoOuVencendo' como 'vencendo'", async () => {
+    const { rows } = await pool.query(`SELECT (CURRENT_DATE + 10)::text AS data`);
+    const tipo = await comoA(request(app).post("/epi/tipos")).send({
+      nome: `${fx.A.marcador}_tipo_ca_venc30`,
+      ca: "99900",
+      validade_ca: rows[0].data,
+    });
+    const res = await comoA(request(app).get("/epi/relatorio"));
+    const encontrado = res.body.caVencidoOuVencendo.find((c: any) => c.tipo_id === tipo.body.id);
+    expect(encontrado).toBeDefined();
+    expect(encontrado.status).toBe("vencendo");
+  });
+
+  it("CA já vencido aparece como 'vencido'", async () => {
+    const { rows } = await pool.query(`SELECT (CURRENT_DATE - 5)::text AS data`);
+    const tipo = await comoA(request(app).post("/epi/tipos")).send({
+      nome: `${fx.A.marcador}_tipo_ca_vencido_rel`,
+      ca: "99901",
+      validade_ca: rows[0].data,
+    });
+    const res = await comoA(request(app).get("/epi/relatorio"));
+    const encontrado = res.body.caVencidoOuVencendo.find((c: any) => c.tipo_id === tipo.body.id);
+    expect(encontrado).toBeDefined();
+    expect(encontrado.status).toBe("vencido");
+  });
+
+  it("item cancelado aumenta o total e aparece na lista de recentes", async () => {
+    const antes = await comoA(request(app).get("/epi/relatorio"));
+    const colaborador = await comoA(request(app).post("/epi/colaboradores")).send({ nome: `${fx.A.marcador}_cancel_rel` });
+    const tipo = await comoA(request(app).post("/epi/tipos")).send({ nome: `${fx.A.marcador}_tipo_cancel_rel` });
+    const entrega = await comoTecnicoA(request(app).post("/epi/entregas")).send({
+      colaborador_id: colaborador.body.id,
+      assinatura: ASSINATURA,
+      foto_identidade: FOTO_IDENTIDADE,
+      itens: [{ tipo_id: tipo.body.id, quantidade: 1, motivo: "entrega_inicial" }],
+    });
+    await comoA(request(app).post(`/epi/entrega-itens/${entrega.body.itens[0].id}/cancelar`)).send({ motivo: "teste do relatorio" });
+
+    const depois = await comoA(request(app).get("/epi/relatorio"));
+    expect(depois.body.itensCancelados.total).toBe(antes.body.itensCancelados.total + 1);
+    expect(depois.body.itensCancelados.recentes[0].cancelada_motivo).toBe("teste do relatorio");
+  });
+
+  it("B não vê conformidade de A no relatório (isolado por empresa)", async () => {
+    const res = await comoB(request(app).get("/epi/relatorio"));
+    expect(res.status).toBe(200);
+    expect(res.body.conformidade.totalAvaliados).toBe(0);
+  });
+});
