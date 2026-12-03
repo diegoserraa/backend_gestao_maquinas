@@ -3,6 +3,7 @@ export interface IAnexo {
   maquina_id?: number | null;
   ordem_servico_id?: number | null;
   inspecao_resposta_id?: number | null;
+  epi_entrega_id?: number | null;
   nome_arquivo: string;
   caminho_arquivo: string;
   url_arquivo: string;
@@ -11,6 +12,7 @@ export interface IAnexo {
     | "MAQUINA"
     | "OS_ABERTURA"
     | "OS_FECHAMENTO"
-    | "INSPECAO_RESPOSTA";
+    | "INSPECAO_RESPOSTA"
+    | "EPI_ENTREGA";
   created_at?: Date;
 }

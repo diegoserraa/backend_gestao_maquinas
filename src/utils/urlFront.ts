@@ -21,6 +21,10 @@ export function baseDoFront(valor: string | undefined = process.env.FRONTEND_URL
 /** Página da máquina no front (é o que o QR abre). */
 export const urlDaMaquina = (base: string, maquinaId: number): string => `${base}/machines/${maquinaId}`;
 
+/** Página do colaborador no front (é o que o QR do crachá abre — o
+ * EntregaEpiModal também lê esse mesmo formato ao escanear pelo PwaScanner). */
+export const urlDoColaborador = (base: string, colaboradorId: number): string => `${base}/epi/colaboradores/${colaboradorId}`;
+
 /**
  * Endereço que não serve para imprimir: computador do desenvolvedor, rede local ou sem HTTPS.
  * O QR colado na máquina precisa apontar para o endereço definitivo do sistema.

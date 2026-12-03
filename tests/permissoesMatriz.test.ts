@@ -82,6 +82,32 @@ async function novaOS(o: { status?: string; id_tecnico?: number | null; id_solic
 async function novoAlvo(role = "OPERADOR"): Promise<number> {
   return (await criarUsuarioTeste(fx.A, { role, permissoes: [] })).id;
 }
+async function novoColaboradorEpi(): Promise<number> {
+  const { rows } = await pool.query(`INSERT INTO colaboradores (nome, empresa_id) VALUES ($1,$2) RETURNING id`, [
+    `${fx.A.marcador}_colab_${unico()}`,
+    fx.A.empresaId,
+  ]);
+  return rows[0].id;
+}
+async function novoTipoEpi(): Promise<number> {
+  const { rows } = await pool.query(`INSERT INTO epi_tipos (nome, empresa_id) VALUES ($1,$2) RETURNING id`, [
+    `${fx.A.marcador}_tipo_${unico()}`,
+    fx.A.empresaId,
+  ]);
+  return rows[0].id;
+}
+async function novoItemEpi(): Promise<number> {
+  const { rows: entrega } = await pool.query(
+    `INSERT INTO epi_entregas (colaborador_id, termo_texto, assinatura_url, foto_identidade_url, treinamento_realizado, entregue_por, empresa_id)
+     VALUES ($1,'termo','http://storage.fake/a.png','http://storage.fake/b.jpg',false,$2,$3) RETURNING id`,
+    [await novoColaboradorEpi(), fx.A.adminId, fx.A.empresaId]
+  );
+  const { rows: item } = await pool.query(
+    `INSERT INTO epi_entrega_itens (entrega_id, tipo_id, tipo_nome, quantidade, motivo) VALUES ($1,$2,'x',1,'entrega_inicial') RETURNING id`,
+    [entrega[0].id, await novoTipoEpi()]
+  );
+  return item[0].id;
+}
 async function novoAnexo(): Promise<number> {
   const { rows } = await pool.query(
     `INSERT INTO anexos (maquina_id, nome_arquivo, caminho_arquivo, url_arquivo, tipo_arquivo, origem, empresa_id)
@@ -116,6 +142,9 @@ interface Caso {
   alternativas?: string[];
   preparar: (u: UsuarioTeste) => Promise<Rota>;
 }
+
+const ASSINATURA_EPI = `data:image/png;base64,${PNG.toString("base64")}`;
+const FOTO_IDENTIDADE_EPI = `data:image/jpeg;base64,${PNG.toString("base64")}`;
 
 const parametro = [{ chave: "temperatura", unidade: "C", minimo: null, atencao: 70, alarme: 90, janela_seg: 60, abrir_os_auto: false, ativo: true }];
 
@@ -199,6 +228,32 @@ const casos: Caso[] = [
     preparar: async () => ({ metodo: "post", url: "/inspecao", corpo: { maquina_id: 2147483000, modelo_id: 2147483000, respostas: [{ pergunta: "x?", resposta: "ok" }] } }),
   },
   { nome: "abrir O.S. por item reprovado", permissao: "inspecao.abrir_os", preparar: async () => ({ metodo: "post", url: "/inspecao/respostas/2147483000/abrir-os", corpo: {} }) },
+
+  { nome: "GET /epi/entregas", permissao: "epi.ver", preparar: async () => ({ metodo: "get", url: "/epi/entregas" }) },
+  {
+    nome: "POST /epi/colaboradores",
+    permissao: "epi.gerenciar_cadastro",
+    preparar: async () => ({ metodo: "post", url: "/epi/colaboradores", corpo: { nome: `${fx.A.marcador}_colab_${unico()}` } }),
+  },
+  {
+    nome: "POST /epi/entregas",
+    permissao: "epi.registrar_entrega",
+    preparar: async () => ({
+      metodo: "post",
+      url: "/epi/entregas",
+      corpo: {
+        colaborador_id: await novoColaboradorEpi(),
+        assinatura: ASSINATURA_EPI,
+        foto_identidade: FOTO_IDENTIDADE_EPI,
+        itens: [{ tipo_id: await novoTipoEpi(), quantidade: 1, motivo: "entrega_inicial" }],
+      },
+    }),
+  },
+  {
+    nome: "cancelar item de EPI",
+    permissao: "epi.cancelar_entrega",
+    preparar: async () => ({ metodo: "post", url: `/epi/entrega-itens/${await novoItemEpi()}/cancelar`, corpo: { motivo: "errei" } }),
+  },
 
   { nome: "POST /setores", permissao: "setores.criar", preparar: async () => ({ metodo: "post", url: "/setores", corpo: { nome: `${fx.A.marcador}_s_${unico()}` } }) },
   { nome: "PUT /setores/:id", permissao: "setores.editar", preparar: async () => ({ metodo: "put", url: `/setores/${await novoSetor()}`, corpo: { nome: `${fx.A.marcador}_s_${unico()}` } }) },

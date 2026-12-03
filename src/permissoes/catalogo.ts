@@ -110,6 +110,18 @@ export const CATALOGO: ModuloDef[] = [
         ],
     },
     {
+        chave: "epi",
+        rotulo: "EPI",
+        descricao: "Controle de entrega de Equipamento de Proteção Individual",
+        acesso: "epi.ver",
+        acoes: [
+            { chave: "ver", rotulo: "Ver EPI", descricao: "Ver colaboradores, catálogo e histórico de entregas" },
+            { chave: "registrar_entrega", rotulo: "Registrar entrega", descricao: "Registrar a entrega de EPI a um colaborador, com assinatura", requer: ["epi.ver"] },
+            { chave: "gerenciar_cadastro", rotulo: "Gerenciar cadastro", descricao: "Cadastrar colaboradores, tipos de EPI e gerar crachás", requer: ["epi.ver"] },
+            { chave: "cancelar_entrega", rotulo: "Cancelar item de entrega", descricao: "Anular um item entregue por engano (mantém o histórico, não apaga)", requer: ["epi.ver"] },
+        ],
+    },
+    {
         chave: "setores",
         rotulo: "Setores",
         descricao: "Setores da fábrica",
@@ -289,6 +301,7 @@ export const PADRAO_POR_PAPEL: Record<Exclude<Papel, "ADMIN">, readonly string[]
         "os.ver", "os.criar", "os.assumir", "os.iniciar", "os.pausar", "os.finalizar",
         "monitoramento.ver", "monitoramento.resolver_alertas", "monitoramento.abrir_os",
         "inspecao.ver", "inspecao.realizar", "inspecao.abrir_os",
+        "epi.ver", "epi.registrar_entrega",
         "setores.ver",
         "parceiros.ver",
         "anexos.ver", "anexos.enviar"

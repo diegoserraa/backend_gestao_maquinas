@@ -13,6 +13,7 @@ import { relatorioRoutes } from "./relatorio.routes";
 import { telemetriaRoutes } from "./telemetria.routes";
 import { monitoramentoRoutes } from "./monitoramento.routes";
 import { inspecaoRoutes } from "./inspecao.routes";
+import { epiRoutes } from "./epi.routes";
 import { permissaoRoutes } from "./permissao.routes";
 import { adminRoutes } from "./admin.routes";
 import { contaRoutes } from "./conta.routes";
@@ -32,6 +33,7 @@ router.use('/relatorios', relatorioRoutes)
 router.use('/telemetria', telemetriaRoutes);
 router.use('/monitoramento', monitoramentoRoutes);
 router.use('/inspecao', inspecaoRoutes);
+router.use('/epi', epiRoutes);
 router.use('/permissoes', permissaoRoutes);
 router.use('/conta', contaRoutes);
 router.use('/admin', adminRoutes);

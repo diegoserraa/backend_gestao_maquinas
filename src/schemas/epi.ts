@@ -1,0 +1,66 @@
+import { z } from "zod";
+import { inteiroOpcional, inteiroPositivo, textoOpcional } from "./comum";
+
+export const colaboradorSchema = z.object({
+    nome: z.string().trim().min(1).max(150),
+    matricula: textoOpcional(50),
+    cargo: textoOpcional(100),
+    setor: textoOpcional(100),
+    data_admissao: textoOpcional(10), // YYYY-MM-DD
+});
+
+const colaboradorImportacaoItemSchema = z.object({
+    // sem .min(1): linha de planilha sem nome é IGNORADA pelo service (contada em
+    // "ignorados"), não rejeita o lote inteiro — diferente do cadastro manual
+    nome: z.string().trim().max(150).default(""),
+    matricula: textoOpcional(50),
+    cargo: textoOpcional(100),
+    setor: textoOpcional(100),
+    data_admissao: textoOpcional(10),
+});
+
+/** Importação em lote (planilha) — teto generoso mas finito, mesmo espírito
+ * de LIMITE_CRACHAS/LIMITE_ETIQUETAS (evita payload absurdo travando o servidor). */
+export const colaboradorImportarSchema = z.object({
+    itens: z.array(colaboradorImportacaoItemSchema).min(1).max(2000),
+});
+
+export const epiTipoSchema = z.object({
+    nome: z.string().trim().min(1).max(150),
+    ca: textoOpcional(30),
+    validade_ca: textoOpcional(10), // YYYY-MM-DD
+    vida_util_dias: inteiroOpcional(1, 3650),
+});
+
+const ASSINATURA_PREFIXO = "data:image/png;base64,";
+const FOTO_IDENTIDADE_PREFIXO = "data:image/jpeg;base64,";
+
+const itemEntregaSchema = z.object({
+    tipo_id: inteiroPositivo,
+    quantidade: z.coerce.number().int().min(1).max(999).default(1),
+    motivo: z.enum(["entrega_inicial", "troca_desgaste", "perda", "reposicao", "outro"]),
+});
+
+/** `assinatura` é um PNG em base64 (canvas de assinatura) — prefixo e tamanho
+ * validados aqui; o limite real de corpo da requisição já é imposto pelo
+ * express.json() antes mesmo de chegar neste schema. */
+export const epiEntregaCriarSchema = z.object({
+    colaborador_id: inteiroPositivo,
+    treinamento_realizado: z.boolean().optional().default(false),
+    assinatura: z
+        .string()
+        .startsWith(ASSINATURA_PREFIXO, { message: "Assinatura inválida" })
+        .max(300_000, { message: "Assinatura grande demais" }),
+    // foto tirada NA HORA da entrega (câmera frontal), ao lado da assinatura —
+    // reforça a prova de quem assinou; obrigatória a partir deste schema
+    // (diferente da foto de perfil do colaborador, que é opcional e mutável)
+    foto_identidade: z
+        .string()
+        .startsWith(FOTO_IDENTIDADE_PREFIXO, { message: "Foto de identidade inválida" })
+        .max(1_000_000, { message: "Foto grande demais" }),
+    itens: z.array(itemEntregaSchema).min(1).max(20),
+});
+
+export const epiItemCancelarSchema = z.object({
+    motivo: z.string().trim().min(1).max(300),
+});

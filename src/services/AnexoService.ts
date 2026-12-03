@@ -3,6 +3,7 @@ import { AnexoRepository } from "../repositories/AnexoRepository";
 import { MaquinaRepository } from "../repositories/MaquinaRepository";
 import { OrdemServicoRepository } from "../repositories/OrdemServicoRepository";
 import { InspecaoRepository } from "../repositories/InspecaoRepository";
+import { EpiEntregaRepository } from "../repositories/EpiEntregaRepository";
 import { logger } from "../config/logger";
 
 const log = logger.child({ modulo: "anexo" });
@@ -12,10 +13,11 @@ export class AnexoService {
     private maquinaRepository = new MaquinaRepository();
     private ordemServicoRepository = new OrdemServicoRepository();
     private inspecaoRepository = new InspecaoRepository();
+    private epiEntregaRepository = new EpiEntregaRepository();
 
-    // o anexo só pode apontar pra máquina/O.S./resposta de inspeção da mesma empresa
+    // o anexo só pode apontar pra máquina/O.S./resposta de inspeção/ficha de EPI da mesma empresa
     private async validarAlvo(
-        dados: { maquina_id?: number; ordem_servico_id?: number; inspecao_resposta_id?: number },
+        dados: { maquina_id?: number; ordem_servico_id?: number; inspecao_resposta_id?: number; epi_entrega_id?: number },
         empresaId: string
     ) {
         if (dados.maquina_id != null) {
@@ -32,6 +34,11 @@ export class AnexoService {
             const resposta = await this.inspecaoRepository.buscarResposta(Number(dados.inspecao_resposta_id), empresaId);
             if (!resposta) throw new Error("Resposta de inspeção não encontrada");
         }
+
+        if (dados.epi_entrega_id != null) {
+            const entrega = await this.epiEntregaRepository.buscarPorId(Number(dados.epi_entrega_id), empresaId);
+            if (!entrega) throw new Error("Ficha de EPI não encontrada");
+        }
     }
 
     private montarPasta(origem: string, dados: any) {
@@ -47,6 +54,9 @@ export class AnexoService {
 
             case "INSPECAO_RESPOSTA":
                 return `inspecao-resposta/${dados.inspecao_resposta_id}`;
+
+            case "EPI_ENTREGA":
+                return `epi-entrega/${dados.epi_entrega_id}`;
 
             default:
                 throw new Error("Origem inválida");
@@ -68,7 +78,8 @@ export class AnexoService {
             maquina_id?: number;
             ordem_servico_id?: number;
             inspecao_resposta_id?: number;
-            origem: "MAQUINA" | "OS_ABERTURA" | "OS_FECHAMENTO" | "INSPECAO_RESPOSTA";
+            epi_entrega_id?: number;
+            origem: "MAQUINA" | "OS_ABERTURA" | "OS_FECHAMENTO" | "INSPECAO_RESPOSTA" | "EPI_ENTREGA";
         },
         file: Express.Multer.File,
         empresaId: string
@@ -125,6 +136,7 @@ export class AnexoService {
             maquina_id: dados.maquina_id ?? null,
             ordem_servico_id: dados.ordem_servico_id ?? null,
             inspecao_resposta_id: dados.inspecao_resposta_id ?? null,
+            epi_entrega_id: dados.epi_entrega_id ?? null,
 
             nome_arquivo: file.originalname,
             caminho_arquivo: filePath,

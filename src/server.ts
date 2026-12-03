@@ -10,6 +10,7 @@ import "./jobs/manutencaoPreventiva.job";
 import "./jobs/alertasMonitoramento.job";
 import "./jobs/retencaoTelemetria.job";
 import "./jobs/inspecaoVencendo.job";
+import "./jobs/epiVencendo.job";
 
 import { initTelemetriaRealtime } from "./realtime/telemetriaRealtime";
 import "./mqtt/telemetriaSubscriber";

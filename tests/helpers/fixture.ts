@@ -69,6 +69,11 @@ const TABELAS_POR_EMPRESA = [
   // -> inspecoes), limpa via cascade junto com "inspecoes" abaixo
   "inspecoes",
   "inspecao_modelos",
+  // epi_entrega_itens não tem empresa_id próprio (escopado via entrega_id ->
+  // epi_entregas), limpa via cascade junto com "epi_entregas" abaixo
+  "epi_entregas",
+  "epi_tipos",
+  "colaboradores",
   "notificacoes",
   "push_subscriptions",
   "os_pausas",
