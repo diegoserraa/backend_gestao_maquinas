@@ -20,7 +20,7 @@ const colaboradorImportacaoItemSchema = z.object({
 });
 
 /** Importação em lote (planilha) — teto generoso mas finito, mesmo espírito
- * de LIMITE_CRACHAS/LIMITE_ETIQUETAS (evita payload absurdo travando o servidor). */
+ * de LIMITE_ETIQUETAS (evita payload absurdo travando o servidor). */
 export const colaboradorImportarSchema = z.object({
     itens: z.array(colaboradorImportacaoItemSchema).min(1).max(2000),
 });

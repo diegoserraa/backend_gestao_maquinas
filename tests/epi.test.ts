@@ -191,21 +191,6 @@ describe("registrar entrega com múltiplos itens numa ficha só", () => {
   });
 });
 
-describe("gerarCrachas", () => {
-  it("devolve QR válido só pros colaboradores da própria empresa", async () => {
-    const res = await comoA(request(app).get("/epi/colaboradores/crachas"));
-    expect(res.status).toBe(200);
-    expect(res.body.itens.some((i: any) => i.id === colaboradorAId)).toBe(true);
-    const item = res.body.itens.find((i: any) => i.id === colaboradorAId);
-    expect(item.qr).toMatch(/^data:image\/png;base64,/);
-  });
-
-  it("filtrando por ids de outra empresa não devolve nada", async () => {
-    const res = await comoB(request(app).get(`/epi/colaboradores/crachas?ids=${colaboradorAId}`));
-    expect(res.status).not.toBe(200);
-  });
-});
-
 describe("lembrete automático de troca/CA vencido", () => {
   it("notifica gestores/técnicos quando um item vence, e não duplica no mesmo dia", async () => {
     const colaboradorB = await comoB(request(app).post("/epi/colaboradores")).send({

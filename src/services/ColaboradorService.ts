@@ -1,17 +1,12 @@
-import QRCode from "qrcode";
 import { supabase } from "../config/supabase";
 import { ColaboradorRepository } from "../repositories/ColaboradorRepository";
 import { IColaborador, IColaboradorImportacao, IResultadoImportacao } from "../interfaces/Iepi";
-import { baseDoFront, enderecoDeTeste, urlDoColaborador } from "../utils/urlFront";
-import { ErroHttp, invalido, naoEncontrado } from "../utils/erros";
+import { invalido, naoEncontrado } from "../utils/erros";
 import { logger } from "../config/logger";
 
 const log = logger.child({ modulo: "epi" });
 
 const TIPOS_FOTO_PERMITIDOS = ["image/jpeg", "image/png", "image/webp"];
-
-/** Mesmo teto de MaquinaService.LIMITE_ETIQUETAS — uma folha A4 de crachás tem dezenas. */
-export const LIMITE_CRACHAS = 500;
 
 export class ColaboradorService {
 
@@ -81,49 +76,5 @@ export class ColaboradorService {
         const atualizado = await this.repo.atualizarFoto(id, fotoUrl, empresaId);
         if (!atualizado) throw naoEncontrado("Colaborador não encontrado");
         return atualizado;
-    }
-
-    /**
-     * Crachás com QR Code pra imprimir — mesma técnica de
-     * MaquinaService.gerarEtiquetas: o QR é gerado AGORA a partir do
-     * endereço configurado (FRONTEND_URL), nunca reaproveitado do cadastro.
-     */
-    async gerarCrachas(empresaId: string, filtro: { ids?: number[]; setor?: string }) {
-        const base = baseDoFront();
-
-        if (!base) {
-            throw new ErroHttp(503, "O endereço do sistema (FRONTEND_URL) não está configurado no servidor.");
-        }
-
-        const colaboradores = await this.repo.listarParaCrachas(empresaId, filtro, LIMITE_CRACHAS + 1);
-
-        if (colaboradores.length > LIMITE_CRACHAS) {
-            throw invalido(`Muitos colaboradores de uma vez (máximo ${LIMITE_CRACHAS}). Filtre por setor.`);
-        }
-
-        if (filtro.ids && colaboradores.length === 0) throw naoEncontrado("Colaborador não encontrado");
-
-        const itens = await Promise.all(
-            colaboradores.map(async (c) => {
-                const url = urlDoColaborador(base, c.id);
-
-                return {
-                    id: c.id,
-                    nome: c.nome,
-                    matricula: c.matricula,
-                    cargo: c.cargo,
-                    setor: c.setor,
-                    foto_url: c.foto_url,
-                    url,
-                    qr: await QRCode.toDataURL(url, { errorCorrectionLevel: "H", margin: 1, width: 400 }),
-                };
-            })
-        );
-
-        return {
-            base_url: base,
-            endereco_de_teste: enderecoDeTeste(base),
-            itens,
-        };
     }
 }

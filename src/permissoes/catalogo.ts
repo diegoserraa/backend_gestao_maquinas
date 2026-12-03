@@ -117,7 +117,7 @@ export const CATALOGO: ModuloDef[] = [
         acoes: [
             { chave: "ver", rotulo: "Ver EPI", descricao: "Ver colaboradores, catálogo e histórico de entregas" },
             { chave: "registrar_entrega", rotulo: "Registrar entrega", descricao: "Registrar a entrega de EPI a um colaborador, com assinatura", requer: ["epi.ver"] },
-            { chave: "gerenciar_cadastro", rotulo: "Gerenciar cadastro", descricao: "Cadastrar colaboradores, tipos de EPI e gerar crachás", requer: ["epi.ver"] },
+            { chave: "gerenciar_cadastro", rotulo: "Gerenciar cadastro", descricao: "Cadastrar colaboradores e tipos de EPI", requer: ["epi.ver"] },
             { chave: "cancelar_entrega", rotulo: "Cancelar item de entrega", descricao: "Anular um item entregue por engano (mantém o histórico, não apaga)", requer: ["epi.ver"] },
         ],
     },

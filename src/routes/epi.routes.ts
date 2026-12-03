@@ -17,8 +17,6 @@ const e = new EpiEntregaController();
 const ver = exigir("epi.ver");
 const gerenciar = exigir("epi.gerenciar_cadastro");
 
-// antes de "/:id": rota fixa não pode cair na de parâmetro
-epiRoutes.get("/colaboradores/crachas", gerenciar, c.gerarCrachas);
 epiRoutes.get("/colaboradores", ver, c.listar);
 epiRoutes.get("/colaboradores/:id", ver, c.buscarPorId);
 epiRoutes.post("/colaboradores", gerenciar, validarBody(colaboradorSchema), c.criar);

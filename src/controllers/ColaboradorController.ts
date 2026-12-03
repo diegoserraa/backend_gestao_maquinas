@@ -67,21 +67,4 @@ export class ColaboradorController {
             return res.status(e.status ?? 400).json({ message: e.message || "Erro ao atualizar foto" });
         }
     };
-
-    // GET /epi/colaboradores/crachas?ids=1,2,3 e/ou ?setor=Produção
-    gerarCrachas = async (req: Request, res: Response) => {
-        try {
-            const bruto = typeof req.query.ids === "string" ? req.query.ids.split(",").map((v) => v.trim()) : undefined;
-            const setor = typeof req.query.setor === "string" ? req.query.setor : undefined;
-
-            return res.json(
-                await this.service.gerarCrachas(req.empresaId!, {
-                    ids: bruto ? [...new Set(bruto.map(Number))] : undefined,
-                    setor,
-                })
-            );
-        } catch (e: any) {
-            return res.status(e.status ?? 400).json({ message: e.message || "Erro ao gerar crachás" });
-        }
-    };
 }

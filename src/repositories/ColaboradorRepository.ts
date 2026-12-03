@@ -130,26 +130,4 @@ export class ColaboradorRepository {
         );
         return rows[0] ?? null;
     }
-
-    /** Pra gerar crachás — mesmo propósito de MaquinaRepository.listarParaEtiquetas. */
-    async listarParaCrachas(
-        empresaId: string,
-        filtro: { ids?: number[]; setor?: string },
-        limite: number
-    ): Promise<{ id: number; nome: string; matricula: string | null; setor: string | null; cargo: string | null; foto_url: string | null }[]> {
-        const { rows } = await pool.query(
-            `
-            SELECT id, nome, matricula, setor, cargo, foto_url
-              FROM colaboradores
-             WHERE empresa_id = $1
-               AND ativo
-               AND ($2::int[] IS NULL OR id = ANY($2::int[]))
-               AND ($3::text IS NULL OR setor = $3)
-             ORDER BY setor NULLS LAST, nome, id
-             LIMIT $4
-            `,
-            [empresaId, filtro.ids ?? null, filtro.setor ?? null, limite]
-        );
-        return rows;
-    }
 }
