@@ -19,6 +19,10 @@ const ASSINATURA = `data:image/png;base64,${PNG_1X1}`;
 const JPEG_1X1 =
     "/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCdABmX/9k=";
 const FOTO_IDENTIDADE = `data:image/jpeg;base64,${JPEG_1X1}`;
+// ~866KB de base64 — perto do teto de 1_000_000 chars do schema, e bem acima
+// do limite PADRÃO do express.json() (100kb), que é exatamente o que
+// quebrava antes de limit: "2mb" em app.ts
+const FOTO_IDENTIDADE_GRANDE = `data:image/jpeg;base64,${Buffer.alloc(650_000, "a").toString("base64")}`;
 
 let colaboradorAId: number;
 let tipoAId: number;
@@ -111,6 +115,17 @@ describe("registrar entrega com múltiplos itens numa ficha só", () => {
     const itemCapacete = res.body.itens.find((i: any) => i.tipo_id === tipoCapaceteId);
     // vida_util_dias = 1 → proxima_troca_em calculado na criação
     expect(itemCapacete.proxima_troca_em).toBeTruthy();
+  });
+
+  it("aceita o tamanho de payload no teto esperado (assinatura + foto reais) sem 413", async () => {
+    const colaborador = await comoA(request(app).post("/epi/colaboradores")).send({ nome: `${fx.A.marcador}_payload_grande` });
+    const res = await comoTecnicoA(request(app).post("/epi/entregas")).send({
+      colaborador_id: colaborador.body.id,
+      assinatura: ASSINATURA,
+      foto_identidade: FOTO_IDENTIDADE_GRANDE,
+      itens: [{ tipo_id: tipoAId, quantidade: 1, motivo: "entrega_inicial" }],
+    });
+    expect(res.status).toBe(201);
   });
 
   it("snapshot do item não muda mesmo editando o tipo depois", async () => {

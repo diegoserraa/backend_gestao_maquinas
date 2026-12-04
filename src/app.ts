@@ -33,7 +33,12 @@ app.use(
   })
 );
 
-app.use(express.json());
+// limite padrão do express é 100kb — pequeno demais pro corpo de /epi/entregas,
+// que carrega duas imagens em base64 (assinatura até ~300KB + foto de
+// identidade até ~1MB, conforme os tetos em epiEntregaCriarSchema). 2mb dá
+// margem confortável sem chegar perto do teto de 15MB de upload de arquivo
+// binário (multer), que é um caminho totalmente separado deste.
+app.use(express.json({ limit: "2mb" }));
 
 // log de toda requisição (método, rota, status, tempo de resposta) — não
 // existia nenhuma visão disso antes. Por padrão o pino-http despeja todo
@@ -96,6 +101,15 @@ app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
   if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
     return res.status(413).json({
       message: "Arquivo muito grande. O limite é de 15MB.",
+    });
+  }
+
+  // corpo da requisição (JSON) maior que o limite do express.json() acima —
+  // sem isso a mensagem crua em inglês do body-parser ("request entity too
+  // large") chegava direto pro usuário
+  if (err.type === "entity.too.large") {
+    return res.status(413).json({
+      message: "Dados grandes demais para enviar de uma vez. Tente novamente.",
     });
   }
 
