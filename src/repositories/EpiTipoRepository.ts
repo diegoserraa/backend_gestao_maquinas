@@ -67,8 +67,22 @@ export async function aplicarMovimentoEstoque(
     if (!tipoRows[0]) throw new Error(`Tipo de EPI #${tipoId} não encontrado`);
 
     const delta = movimento === "entrada" ? quantidade : -quantidade;
+    // dedup do alerta de estoque baixo: só limpa aqui, na recuperação (volta
+    // pra acima do mínimo numa entrada) — o disparo em si (quando CRUZA pra
+    // baixo do mínimo) é decidido depois do commit, em
+    // EpiTipoService.verificarEstoqueBaixo, pra poder notificar sem travar
+    // esta transação
     const { rows: atualizadoRows } = await cliente.query(
-        `UPDATE epi_tipos SET estoque_atual = estoque_atual + $1 WHERE id = $2 RETURNING *`,
+        `
+        UPDATE epi_tipos
+           SET estoque_atual = estoque_atual + $1,
+               estoque_baixo_notificado_em = CASE
+                   WHEN estoque_minimo IS NOT NULL AND estoque_atual + $1 > estoque_minimo THEN NULL
+                   ELSE estoque_baixo_notificado_em
+               END
+         WHERE id = $2
+         RETURNING *
+        `,
         [delta, tipoId]
     );
 
@@ -241,5 +255,28 @@ export class EpiTipoRepository {
             `UPDATE epi_tipos SET ca_notificado_vencendo_em = validade_ca WHERE id = $1 AND empresa_id = $2`,
             [id, empresaId]
         );
+    }
+
+    /** Chamado logo depois do commit de uma saída — tenta "reivindicar" o
+     * aviso de estoque baixo pra esse tipo atomicamente: só grava (e volta
+     * com o tipo) se ele estiver MESMO abaixo do mínimo agora e ainda não
+     * tiver sido notificado desta vez. Concorrência (duas saídas quase
+     * simultâneas do mesmo tipo) nunca dispara duas notificações — a segunda
+     * chamada encontra o dedup já setado pela primeira e recebe `null`. */
+    async reivindicarAvisoEstoqueBaixo(tipoId: number, empresaId: string): Promise<IEpiTipo | null> {
+        const { rows } = await pool.query(
+            `
+            UPDATE epi_tipos
+               SET estoque_baixo_notificado_em = now()
+             WHERE id = $1 AND empresa_id = $2
+               AND ativo
+               AND estoque_minimo IS NOT NULL
+               AND estoque_atual <= estoque_minimo
+               AND estoque_baixo_notificado_em IS NULL
+             RETURNING *
+            `,
+            [tipoId, empresaId]
+        );
+        return rows[0] ?? null;
     }
 }

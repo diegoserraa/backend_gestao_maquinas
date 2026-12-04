@@ -860,3 +860,91 @@ describe("Troca de CA no estoque", () => {
     expect(res.status).not.toBe(200);
   });
 });
+
+describe("Alerta de estoque baixo (evento, não cron)", () => {
+  let tipoAlertaId: number;
+
+  async function contarNotificacoes() {
+    const { rows } = await pool.query(
+      `SELECT COUNT(*)::int n FROM notificacoes WHERE empresa_id = $1 AND tipo = 'EPI_ALERTA_ESTOQUE'`,
+      [fx.A.empresaId]
+    );
+    return rows[0].n as number;
+  }
+
+  beforeAll(async () => {
+    const tipo = await comoA(request(app).post("/epi/tipos")).send({
+      nome: `${fx.A.marcador}_tipo_alerta_estoque`,
+      estoque_minimo: 5,
+    });
+    tipoAlertaId = tipo.body.id;
+    await comoA(request(app).patch(`/epi/tipos/${tipoAlertaId}/estoque`)).send({
+      tipo_movimento: "entrada",
+      quantidade: 10,
+      motivo: "estoque inicial",
+    });
+  });
+
+  it("saída que NÃO cruza o mínimo não notifica", async () => {
+    const antes = await contarNotificacoes();
+    await comoA(request(app).patch(`/epi/tipos/${tipoAlertaId}/estoque`)).send({ tipo_movimento: "saida", quantidade: 3 });
+    // estoque_atual = 7, minimo = 5 -> ainda acima
+    expect(await contarNotificacoes()).toBe(antes);
+  });
+
+  it("saída que cruza o mínimo notifica (gestores e técnicos)", async () => {
+    const antes = await contarNotificacoes();
+    const res = await comoA(request(app).patch(`/epi/tipos/${tipoAlertaId}/estoque`)).send({ tipo_movimento: "saida", quantidade: 3 });
+    // estoque_atual = 4, minimo = 5 -> cruzou agora
+    expect(res.body.estoque_atual).toBe(4);
+    // uma notificação por gestor/técnico da empresa (mesmo padrão de notificarEpiVencido) — não um valor fixo
+    expect(await contarNotificacoes()).toBeGreaterThan(antes);
+
+    const { rows } = await pool.query(
+      `SELECT mensagem FROM notificacoes WHERE empresa_id = $1 AND tipo = 'EPI_ALERTA_ESTOQUE' ORDER BY id DESC LIMIT 1`,
+      [fx.A.empresaId]
+    );
+    expect(rows[0].mensagem).toContain("tipo_alerta_estoque");
+  });
+
+  it("saída seguinte, ainda abaixo do mínimo, não dispara de novo (dedup)", async () => {
+    const antes = await contarNotificacoes();
+    await comoA(request(app).patch(`/epi/tipos/${tipoAlertaId}/estoque`)).send({ tipo_movimento: "saida", quantidade: 1 });
+    // estoque_atual = 3, continua abaixo do mínimo — já tinha sido avisado
+    expect(await contarNotificacoes()).toBe(antes);
+  });
+
+  it("entrada que recompõe acima do mínimo limpa o dedup, e uma nova queda notifica de novo", async () => {
+    await comoA(request(app).patch(`/epi/tipos/${tipoAlertaId}/estoque`)).send({ tipo_movimento: "entrada", quantidade: 10 });
+    // estoque_atual = 13, acima do mínimo -> dedup limpo
+
+    const antes = await contarNotificacoes();
+    await comoA(request(app).patch(`/epi/tipos/${tipoAlertaId}/estoque`)).send({ tipo_movimento: "saida", quantidade: 10 });
+    // estoque_atual = 3, cruzou de novo
+    expect(await contarNotificacoes()).toBeGreaterThan(antes);
+  });
+
+  it("registrar uma entrega que cruza o mínimo também notifica", async () => {
+    await comoA(request(app).patch(`/epi/tipos/${tipoAlertaId}/estoque`)).send({ tipo_movimento: "entrada", quantidade: 20 });
+    // estoque_atual = 23, acima do mínimo -> dedup limpo
+
+    const colaborador = await comoA(request(app).post("/epi/colaboradores")).send({ nome: `${fx.A.marcador}_colab_alerta_estoque` });
+    const antes = await contarNotificacoes();
+    const entrega = await comoTecnicoA(request(app).post("/epi/entregas")).send({
+      colaborador_id: colaborador.body.id,
+      assinatura: ASSINATURA,
+      foto_identidade: FOTO_IDENTIDADE,
+      itens: [{ tipo_id: tipoAlertaId, quantidade: 20, motivo: "entrega_inicial" }],
+    });
+    expect(entrega.status).toBe(201);
+    // estoque_atual = 3, cruzou o mínimo de novo
+    expect(await contarNotificacoes()).toBeGreaterThan(antes);
+  });
+
+  it("tipo sem estoque_minimo configurado nunca notifica", async () => {
+    const semMinimo = await comoA(request(app).post("/epi/tipos")).send({ nome: `${fx.A.marcador}_tipo_sem_minimo` });
+    const antes = await contarNotificacoes();
+    await comoA(request(app).patch(`/epi/tipos/${semMinimo.body.id}/estoque`)).send({ tipo_movimento: "saida", quantidade: 50 });
+    expect(await contarNotificacoes()).toBe(antes);
+  });
+});

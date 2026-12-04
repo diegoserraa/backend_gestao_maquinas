@@ -46,6 +46,9 @@ export interface IEpiTipo {
     estoque_atual?: number;
     /** teto mínimo opcional — abaixo disso vira alerta no Relatório; null = sem alerta configurado */
     estoque_minimo?: number | null;
+    /** dedup do aviso de estoque baixo — limpo automaticamente quando uma
+     * entrada recompõe o estoque acima do mínimo (ver aplicarMovimentoEstoque) */
+    estoque_baixo_notificado_em?: Date | string | null;
     criado_em?: Date;
 }
 

@@ -2,6 +2,7 @@ import { supabase } from "../config/supabase";
 import { EpiEntregaRepository } from "../repositories/EpiEntregaRepository";
 import { ColaboradorRepository } from "../repositories/ColaboradorRepository";
 import { EpiTipoRepository } from "../repositories/EpiTipoRepository";
+import { EpiTipoService } from "./EpiTipoService";
 import { UsuarioRepository } from "../repositories/UsuarioRepository";
 import { NotificacaoSistemaService } from "./notificacaoSistemaService";
 import { NotificacaoService } from "./NotificacaoService";
@@ -29,6 +30,7 @@ export class EpiEntregaService {
     private repo = new EpiEntregaRepository();
     private colaboradorRepository = new ColaboradorRepository();
     private tipoRepository = new EpiTipoRepository();
+    private tipoService = new EpiTipoService();
     private usuarioRepository = new UsuarioRepository();
     private notificacaoSistemaService = new NotificacaoSistemaService(new NotificacaoService(), new PushNotificationService());
 
@@ -73,7 +75,7 @@ export class EpiEntregaService {
         // imutabilidade (upload direto aqui, nunca pela tabela de anexos)
         const fotoIdentidadeUrl = await this.subirImagem(dados.foto_identidade, "epi-foto-identidade", "jpg", "image/jpeg");
 
-        return this.repo.criar(
+        const entrega = await this.repo.criar(
             {
                 colaborador_id: dados.colaborador_id,
                 termo_texto: TERMO_EPI_V1,
@@ -85,6 +87,16 @@ export class EpiEntregaService {
             dados.itens,
             empresaId
         );
+
+        // cada item baixou estoque (saída) dentro de repo.criar — confere
+        // depois do commit se alguma dessas baixas cruzou o mínimo (uma vez
+        // por tipo, mesmo que a ficha tenha repetido o mesmo tipo)
+        const tiposUnicos = [...new Set(dados.itens.map((i) => i.tipo_id))];
+        for (const tipoId of tiposUnicos) {
+            await this.tipoService.verificarEstoqueBaixo(tipoId, empresaId);
+        }
+
+        return entrega;
     }
 
     private async subirImagem(dataUrl: string, pasta: string, ext: string, contentType: string): Promise<string> {
