@@ -46,6 +46,7 @@ epiRoutes.put("/tipos/:id", gerenciar, validarBody(epiTipoSchema), t.atualizar);
 epiRoutes.patch("/tipos/:id/status", gerenciar, t.alternarStatus);
 epiRoutes.patch("/tipos/:id/estoque", gerenciar, validarBody(epiEstoqueMovimentoSchema), t.movimentarEstoque);
 epiRoutes.get("/tipos/:id/movimentos", ver, t.listarMovimentosEstoque);
+epiRoutes.get("/tipos/:id/ca-historico", ver, t.listarCaHistorico);
 
 epiRoutes.get("/entregas", ver, e.listarEntregas);
 epiRoutes.get("/entregas/ultima/:colaboradorId", ver, e.ultimaParaRepetir);

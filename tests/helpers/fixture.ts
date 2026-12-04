@@ -73,6 +73,7 @@ const TABELAS_POR_EMPRESA = [
   // epi_entregas), limpa via cascade junto com "epi_entregas" abaixo
   "epi_entregas",
   "epi_estoque_movimentos",
+  "epi_ca_historico",
   "epi_tipos",
   // epi_grupo_tipos não tem empresa_id próprio (escopado via grupo_id ->
   // epi_grupos), limpa via cascade junto com "epi_grupos"; colaboradores.grupo_id

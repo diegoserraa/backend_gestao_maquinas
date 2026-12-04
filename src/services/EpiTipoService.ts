@@ -38,14 +38,27 @@ export class EpiTipoService {
         quantidade: number,
         motivo: string | undefined,
         usuarioId: number,
-        empresaId: string
+        empresaId: string,
+        novoCa?: string,
+        novaValidadeCa?: string
     ): Promise<IEpiTipo> {
         await this.buscarPorId(tipoId, empresaId); // 404 limpo se não existir/for de outra empresa
-        return this.repo.movimentarManual(tipoId, movimento, quantidade, motivo ?? null, usuarioId, empresaId);
+        // troca de CA só faz sentido numa entrada (lote novo chegando) — em
+        // qualquer outro caso os dois campos são simplesmente ignorados
+        const trocaCa =
+            movimento === "entrada" && (novoCa !== undefined || novaValidadeCa !== undefined)
+                ? { novoCa: novoCa ?? null, novaValidade: novaValidadeCa ?? null }
+                : undefined;
+        return this.repo.movimentarManual(tipoId, movimento, quantidade, motivo ?? null, usuarioId, empresaId, trocaCa);
     }
 
     async listarMovimentos(tipoId: number, empresaId: string) {
         await this.buscarPorId(tipoId, empresaId);
         return this.repo.listarMovimentos(tipoId, empresaId);
+    }
+
+    async listarCaHistorico(tipoId: number, empresaId: string) {
+        await this.buscarPorId(tipoId, empresaId);
+        return this.repo.listarCaHistorico(tipoId, empresaId);
     }
 }

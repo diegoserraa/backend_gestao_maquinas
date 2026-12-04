@@ -40,6 +40,10 @@ export const epiEstoqueMovimentoSchema = z.object({
     tipo_movimento: z.enum(["entrada", "saida"]),
     quantidade: z.coerce.number().int().min(1).max(100_000),
     motivo: textoOpcional(300),
+    // só fazem sentido numa "entrada" (lote novo chegando) — o service ignora
+    // esses dois campos se vierem numa "saida"
+    novo_ca: textoOpcional(30),
+    nova_validade_ca: textoOpcional(10), // YYYY-MM-DD
 });
 
 const ASSINATURA_PREFIXO = "data:image/png;base64,";

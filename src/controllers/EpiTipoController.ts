@@ -49,11 +49,20 @@ export class EpiTipoController {
         }
     };
 
-    // PATCH /epi/tipos/:id/estoque   body: { tipo_movimento, quantidade, motivo? }
+    // PATCH /epi/tipos/:id/estoque   body: { tipo_movimento, quantidade, motivo?, novo_ca?, nova_validade_ca? }
     movimentarEstoque = async (req: Request, res: Response) => {
         try {
-            const { tipo_movimento, quantidade, motivo } = req.body;
-            const tipo = await this.service.movimentarEstoque(Number(req.params.id), tipo_movimento, quantidade, motivo, req.user!.id, req.empresaId!);
+            const { tipo_movimento, quantidade, motivo, novo_ca, nova_validade_ca } = req.body;
+            const tipo = await this.service.movimentarEstoque(
+                Number(req.params.id),
+                tipo_movimento,
+                quantidade,
+                motivo,
+                req.user!.id,
+                req.empresaId!,
+                novo_ca,
+                nova_validade_ca
+            );
             return res.json(tipo);
         } catch (e: any) {
             return res.status(e.status ?? 400).json({ message: e.message || "Erro ao movimentar estoque" });
@@ -65,6 +74,14 @@ export class EpiTipoController {
             return res.json(await this.service.listarMovimentos(Number(req.params.id), req.empresaId!));
         } catch (e: any) {
             return res.status(e.status ?? 400).json({ message: e.message || "Erro ao listar movimentos de estoque" });
+        }
+    };
+
+    listarCaHistorico = async (req: Request, res: Response) => {
+        try {
+            return res.json(await this.service.listarCaHistorico(Number(req.params.id), req.empresaId!));
+        } catch (e: any) {
+            return res.status(e.status ?? 400).json({ message: e.message || "Erro ao listar histórico de CA" });
         }
     };
 }

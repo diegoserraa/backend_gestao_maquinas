@@ -11,6 +11,47 @@ import { IEpiTipo, TipoMovimentoEstoqueEpi } from "../interfaces/Iepi";
  * auxiliar, não pode travar o registro de uma entrega real por causa de uma
  * contagem de estoque desatualizada.
  */
+/**
+ * Troca o CA/validade do tipo — roda DENTRO da mesma transação de
+ * `movimentarManual`, ANTES de aplicar a quantidade da entrada, pra capturar
+ * o estoque_atual de ANTES do lote novo entrar (presumivelmente ainda do CA
+ * anterior). Grava uma linha em epi_ca_historico com o que havia antes, e já
+ * reseta os dois dedups de notificação de CA (ca_notificado_em e
+ * ca_notificado_vencendo_em) — sem isso, se o CA novo vencer na mesma data
+ * (coincidência) ou o job rodar entre a troca e o próximo vencimento, o
+ * dedup antigo poderia silenciar um aviso que deveria disparar de novo pro
+ * CA novo.
+ */
+async function registrarTrocaDeCa(
+    cliente: PoolClient,
+    tipoId: number,
+    novoCa: string | null,
+    novaValidade: string | null,
+    empresaId: string,
+    usuarioId: number
+): Promise<void> {
+    const { rows } = await cliente.query(
+        `SELECT nome, ca, validade_ca, estoque_atual FROM epi_tipos WHERE id = $1 AND empresa_id = $2 FOR UPDATE`,
+        [tipoId, empresaId]
+    );
+    const atual = rows[0];
+    if (!atual) throw new Error(`Tipo de EPI #${tipoId} não encontrado`);
+
+    await cliente.query(
+        `
+        INSERT INTO epi_ca_historico
+            (empresa_id, tipo_id, tipo_nome, ca_anterior, validade_ca_anterior, ca_novo, validade_ca_novo, estoque_no_momento, trocado_por)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        `,
+        [empresaId, tipoId, atual.nome, atual.ca, atual.validade_ca, novoCa, novaValidade, atual.estoque_atual, usuarioId]
+    );
+
+    await cliente.query(
+        `UPDATE epi_tipos SET ca = $1, validade_ca = $2, ca_notificado_em = NULL, ca_notificado_vencendo_em = NULL WHERE id = $3`,
+        [novoCa, novaValidade, tipoId]
+    );
+}
+
 export async function aplicarMovimentoEstoque(
     cliente: PoolClient,
     tipoId: number,
@@ -94,11 +135,17 @@ export class EpiTipoRepository {
         quantidade: number,
         motivo: string | null,
         usuarioId: number,
-        empresaId: string
+        empresaId: string,
+        trocaCa?: { novoCa: string | null; novaValidade: string | null }
     ): Promise<IEpiTipo> {
         const cliente = await pool.connect();
         try {
             await cliente.query("BEGIN");
+            // a troca de CA roda ANTES da movimentação de quantidade, pra
+            // capturar o estoque_atual de antes do lote novo entrar
+            if (trocaCa) {
+                await registrarTrocaDeCa(cliente, tipoId, trocaCa.novoCa, trocaCa.novaValidade, empresaId, usuarioId);
+            }
             const tipo = await aplicarMovimentoEstoque(cliente, tipoId, movimento, quantidade, empresaId, { motivo, criadoPor: usuarioId });
             await cliente.query("COMMIT");
             return tipo;
@@ -108,6 +155,21 @@ export class EpiTipoRepository {
         } finally {
             cliente.release();
         }
+    }
+
+    /** Histórico de trocas de CA de um tipo, mais recente primeiro. */
+    async listarCaHistorico(tipoId: number, empresaId: string) {
+        const { rows } = await pool.query(
+            `
+            SELECT h.*, u.nome AS trocado_por_nome
+              FROM epi_ca_historico h
+              LEFT JOIN usuarios u ON u.id = h.trocado_por
+             WHERE h.tipo_id = $1 AND h.empresa_id = $2
+             ORDER BY h.criado_em DESC
+            `,
+            [tipoId, empresaId]
+        );
+        return rows;
     }
 
     /** Histórico de movimentos de um tipo, mais recente primeiro. */

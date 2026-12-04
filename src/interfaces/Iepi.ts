@@ -51,6 +51,25 @@ export interface IEpiTipo {
 
 export type TipoMovimentoEstoqueEpi = "entrada" | "saida";
 
+/** Foto automática do instante em que o CA de um tipo é trocado (reposição
+ * de estoque com CA/validade novos) — não é lote, não acompanha estoque ao
+ * vivo depois disso, só registra quanto sobrava do CA anterior naquele
+ * momento, pra consulta/auditoria futura. */
+export interface IEpiCaHistorico {
+    id?: number;
+    empresa_id?: string;
+    tipo_id: number;
+    tipo_nome: string;
+    ca_anterior: string | null;
+    validade_ca_anterior: Date | string | null;
+    ca_novo: string | null;
+    validade_ca_novo: Date | string | null;
+    estoque_no_momento: number;
+    trocado_por?: number | null;
+    trocado_por_nome?: string;
+    criado_em?: Date;
+}
+
 export interface IEpiEstoqueMovimento {
     id?: number;
     empresa_id?: string;

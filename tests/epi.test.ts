@@ -758,3 +758,105 @@ describe("Estoque do EPI", () => {
     expect(semMovimentar.status).not.toBe(200);
   });
 });
+
+describe("Troca de CA no estoque", () => {
+  let tipoCaId: number;
+
+  beforeAll(async () => {
+    const tipo = await comoA(request(app).post("/epi/tipos")).send({
+      nome: `${fx.A.marcador}_tipo_ca`,
+      ca: "11111",
+      validade_ca: "2030-01-01",
+    });
+    tipoCaId = tipo.body.id;
+
+    // estoque inicial de 8, ainda do CA "11111" — pra simular "sobrou EPI antigo"
+    // quando o lote novo chegar com CA diferente
+    await comoA(request(app).patch(`/epi/tipos/${tipoCaId}/estoque`)).send({
+      tipo_movimento: "entrada",
+      quantidade: 8,
+    });
+  });
+
+  it("entrada SEM novo_ca/nova_validade_ca não mexe no CA do tipo", async () => {
+    await comoA(request(app).patch(`/epi/tipos/${tipoCaId}/estoque`)).send({
+      tipo_movimento: "entrada",
+      quantidade: 2,
+    });
+    const tipo = await comoA(request(app).get(`/epi/tipos/${tipoCaId}`));
+    expect(tipo.body.ca).toBe("11111");
+    expect(tipo.body.validade_ca?.slice(0, 10)).toBe("2030-01-01");
+    expect(tipo.body.estoque_atual).toBe(10); // 8 + 2
+
+    const historico = await comoA(request(app).get(`/epi/tipos/${tipoCaId}/ca-historico`));
+    expect(historico.body.length).toBe(0); // nenhuma troca registrada ainda
+  });
+
+  it("entrada COM novo_ca atualiza o CA do tipo e grava o histórico com o estoque de antes", async () => {
+    const res = await comoA(request(app).patch(`/epi/tipos/${tipoCaId}/estoque`)).send({
+      tipo_movimento: "entrada",
+      quantidade: 5,
+      novo_ca: "22222",
+      nova_validade_ca: "2031-06-15",
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.ca).toBe("22222");
+    expect(res.body.validade_ca?.slice(0, 10)).toBe("2031-06-15");
+    expect(res.body.estoque_atual).toBe(15); // 10 + 5, a quantidade da entrada ainda soma normalmente
+
+    const historico = await comoA(request(app).get(`/epi/tipos/${tipoCaId}/ca-historico`));
+    expect(historico.body.length).toBe(1);
+    expect(historico.body[0].ca_anterior).toBe("11111");
+    expect(historico.body[0].ca_novo).toBe("22222");
+    // estoque ANTES de somar a entrada de 5 — os 10 que já tinham, presumivelmente do CA antigo
+    expect(historico.body[0].estoque_no_momento).toBe(10);
+  });
+
+  it("uma saída com novo_ca é ignorada (campo só faz sentido numa entrada)", async () => {
+    const antes = await comoA(request(app).get(`/epi/tipos/${tipoCaId}`));
+    const res = await comoA(request(app).patch(`/epi/tipos/${tipoCaId}/estoque`)).send({
+      tipo_movimento: "saida",
+      quantidade: 1,
+      novo_ca: "99999",
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.ca).toBe(antes.body.ca); // CA não mudou
+    expect(res.body.estoque_atual).toBe(antes.body.estoque_atual - 1);
+  });
+
+  it("trocar o CA reseta os dedups de notificação (não silencia um vencimento futuro do CA novo)", async () => {
+    // simula que o CA anterior já tinha sido notificado (vencido e vencendo)
+    await pool.query(
+      `UPDATE epi_tipos SET ca_notificado_em = CURRENT_DATE, ca_notificado_vencendo_em = validade_ca WHERE id = $1`,
+      [tipoCaId]
+    );
+    const antesDaTroca = await pool.query(`SELECT ca_notificado_em, ca_notificado_vencendo_em FROM epi_tipos WHERE id = $1`, [tipoCaId]);
+    expect(antesDaTroca.rows[0].ca_notificado_em).not.toBeNull();
+    expect(antesDaTroca.rows[0].ca_notificado_vencendo_em).not.toBeNull();
+
+    await comoA(request(app).patch(`/epi/tipos/${tipoCaId}/estoque`)).send({
+      tipo_movimento: "entrada",
+      quantidade: 1,
+      novo_ca: "33333",
+      nova_validade_ca: "2032-01-01",
+    });
+
+    const depois = await pool.query(`SELECT ca_notificado_em, ca_notificado_vencendo_em FROM epi_tipos WHERE id = $1`, [tipoCaId]);
+    expect(depois.rows[0].ca_notificado_em).toBeNull();
+    expect(depois.rows[0].ca_notificado_vencendo_em).toBeNull();
+  });
+
+  it("técnico não movimenta estoque, então também não troca CA (403)", async () => {
+    const res = await comoTecnicoA(request(app).patch(`/epi/tipos/${tipoCaId}/estoque`)).send({
+      tipo_movimento: "entrada",
+      quantidade: 1,
+      novo_ca: "44444",
+    });
+    expect(res.status).toBe(403);
+  });
+
+  it("B não vê o histórico de CA de A (isolado por empresa)", async () => {
+    const res = await comoB(request(app).get(`/epi/tipos/${tipoCaId}/ca-historico`));
+    expect(res.status).not.toBe(200);
+  });
+});
