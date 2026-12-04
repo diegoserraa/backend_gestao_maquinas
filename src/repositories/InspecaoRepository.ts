@@ -106,9 +106,10 @@ export class InspecaoRepository {
     async detalhar(id: number, empresaId: string): Promise<any | null> {
         const { rows } = await pool.query(
             `
-            SELECT i.*, m.nome AS maquina_nome, s.nome AS setor_nome, u.nome AS tecnico_nome
+            SELECT i.*, m.nome AS maquina_nome, s.nome AS setor_nome, u.nome AS tecnico_nome, emp.nome AS empresa_nome
             FROM inspecoes i
             JOIN maquinas m ON m.id = i.maquina_id
+            JOIN empresas emp ON emp.id = i.empresa_id
             LEFT JOIN setores s ON s.id = m.setor_id
             LEFT JOIN usuarios u ON u.id = i.tecnico_id
             WHERE i.id = $1 AND i.empresa_id = $2
