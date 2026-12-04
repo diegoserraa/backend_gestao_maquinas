@@ -96,4 +96,18 @@ export class EpiRelatorioRepository {
         );
         return { total: totalRows[0].n, recentes };
     }
+
+    /** Tipos ativos com teto mínimo configurado e estoque no ou abaixo dele. */
+    async estoqueBaixo(empresaId: string) {
+        const { rows } = await pool.query(
+            `
+            SELECT id AS tipo_id, nome AS tipo_nome, estoque_atual, estoque_minimo
+              FROM epi_tipos
+             WHERE empresa_id = $1 AND ativo AND estoque_minimo IS NOT NULL AND estoque_atual <= estoque_minimo
+             ORDER BY (estoque_atual - estoque_minimo)
+            `,
+            [empresaId]
+        );
+        return rows;
+    }
 }

@@ -32,6 +32,14 @@ export const epiTipoSchema = z.object({
     ca: textoOpcional(30),
     validade_ca: textoOpcional(10), // YYYY-MM-DD
     vida_util_dias: inteiroOpcional(1, 3650),
+    // teto mínimo de estoque opcional — vira alerta no Relatório quando estoque_atual cai abaixo
+    estoque_minimo: inteiroOpcional(0, 999999),
+});
+
+export const epiEstoqueMovimentoSchema = z.object({
+    tipo_movimento: z.enum(["entrada", "saida"]),
+    quantidade: z.coerce.number().int().min(1).max(100_000),
+    motivo: textoOpcional(300),
 });
 
 const ASSINATURA_PREFIXO = "data:image/png;base64,";

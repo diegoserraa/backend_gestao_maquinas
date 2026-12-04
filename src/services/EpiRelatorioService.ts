@@ -8,15 +8,23 @@ export class EpiRelatorioService {
     private conformidadeService = new EpiConformidadeService();
 
     async gerar(empresaId: string): Promise<IEpiRelatorio> {
-        const [conformidadePorColaborador, vencendoEm30Dias, caVencidoOuVencendo, colaboradoresSemGrupo, entregasPorMesBrutas, itensCancelados] =
-            await Promise.all([
-                this.conformidadeService.listar(empresaId),
-                this.repo.vencendoEm30Dias(empresaId),
-                this.repo.caVencidoOuVencendo(empresaId),
-                this.repo.colaboradoresSemGrupo(empresaId),
-                this.repo.entregasPorMes(empresaId),
-                this.repo.itensCancelados(empresaId),
-            ]);
+        const [
+            conformidadePorColaborador,
+            vencendoEm30Dias,
+            caVencidoOuVencendo,
+            colaboradoresSemGrupo,
+            entregasPorMesBrutas,
+            itensCancelados,
+            estoqueBaixo,
+        ] = await Promise.all([
+            this.conformidadeService.listar(empresaId),
+            this.repo.vencendoEm30Dias(empresaId),
+            this.repo.caVencidoOuVencendo(empresaId),
+            this.repo.colaboradoresSemGrupo(empresaId),
+            this.repo.entregasPorMes(empresaId),
+            this.repo.itensCancelados(empresaId),
+            this.repo.estoqueBaixo(empresaId),
+        ]);
 
         return {
             conformidade: this.montarConformidade(conformidadePorColaborador),
@@ -25,6 +33,7 @@ export class EpiRelatorioService {
             colaboradoresSemGrupo,
             entregasPorMes: this.preencherUltimosMeses(entregasPorMesBrutas, 6),
             itensCancelados,
+            estoqueBaixo,
         };
     }
 

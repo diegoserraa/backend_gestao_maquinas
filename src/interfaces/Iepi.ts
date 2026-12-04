@@ -41,6 +41,25 @@ export interface IEpiTipo {
     vida_util_dias?: number | null;
     ativo?: boolean;
     ca_notificado_em?: Date | string | null;
+    /** quantidade em mãos no almoxarifado — sobe por entrada manual, desce
+     * automaticamente a cada entrega (e volta se o item for cancelado) */
+    estoque_atual?: number;
+    /** teto mínimo opcional — abaixo disso vira alerta no Relatório; null = sem alerta configurado */
+    estoque_minimo?: number | null;
+    criado_em?: Date;
+}
+
+export type TipoMovimentoEstoqueEpi = "entrada" | "saida";
+
+export interface IEpiEstoqueMovimento {
+    id?: number;
+    empresa_id?: string;
+    tipo_id: number;
+    tipo_movimento: TipoMovimentoEstoqueEpi;
+    quantidade: number;
+    motivo?: string | null;
+    entrega_item_id?: number | null;
+    criado_por?: number | null;
     criado_em?: Date;
 }
 
@@ -154,4 +173,5 @@ export interface IEpiRelatorio {
         total: number;
         recentes: { colaborador_nome: string; tipo_nome: string; cancelada_em: string; cancelada_motivo: string | null }[];
     };
+    estoqueBaixo: { tipo_id: number; tipo_nome: string; estoque_atual: number; estoque_minimo: number }[];
 }

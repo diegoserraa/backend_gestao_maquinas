@@ -1,5 +1,5 @@
 import { EpiTipoRepository } from "../repositories/EpiTipoRepository";
-import { IEpiTipo } from "../interfaces/Iepi";
+import { IEpiTipo, TipoMovimentoEstoqueEpi } from "../interfaces/Iepi";
 import { naoEncontrado } from "../utils/erros";
 
 export class EpiTipoService {
@@ -30,5 +30,22 @@ export class EpiTipoService {
         const atualizado = await this.repo.alternarStatus(id, ativo, empresaId);
         if (!atualizado) throw naoEncontrado("Tipo de EPI não encontrado");
         return atualizado;
+    }
+
+    async movimentarEstoque(
+        tipoId: number,
+        movimento: TipoMovimentoEstoqueEpi,
+        quantidade: number,
+        motivo: string | undefined,
+        usuarioId: number,
+        empresaId: string
+    ): Promise<IEpiTipo> {
+        await this.buscarPorId(tipoId, empresaId); // 404 limpo se não existir/for de outra empresa
+        return this.repo.movimentarManual(tipoId, movimento, quantidade, motivo ?? null, usuarioId, empresaId);
+    }
+
+    async listarMovimentos(tipoId: number, empresaId: string) {
+        await this.buscarPorId(tipoId, empresaId);
+        return this.repo.listarMovimentos(tipoId, empresaId);
     }
 }

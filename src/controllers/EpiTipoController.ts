@@ -48,4 +48,23 @@ export class EpiTipoController {
             return res.status(e.status ?? 400).json({ message: e.message || "Erro ao atualizar status do tipo de EPI" });
         }
     };
+
+    // PATCH /epi/tipos/:id/estoque   body: { tipo_movimento, quantidade, motivo? }
+    movimentarEstoque = async (req: Request, res: Response) => {
+        try {
+            const { tipo_movimento, quantidade, motivo } = req.body;
+            const tipo = await this.service.movimentarEstoque(Number(req.params.id), tipo_movimento, quantidade, motivo, req.user!.id, req.empresaId!);
+            return res.json(tipo);
+        } catch (e: any) {
+            return res.status(e.status ?? 400).json({ message: e.message || "Erro ao movimentar estoque" });
+        }
+    };
+
+    listarMovimentosEstoque = async (req: Request, res: Response) => {
+        try {
+            return res.json(await this.service.listarMovimentos(Number(req.params.id), req.empresaId!));
+        } catch (e: any) {
+            return res.status(e.status ?? 400).json({ message: e.message || "Erro ao listar movimentos de estoque" });
+        }
+    };
 }

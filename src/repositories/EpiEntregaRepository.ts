@@ -1,6 +1,7 @@
 import { PoolClient } from "pg";
 import { pool } from "../database/connection";
 import { IEpiEntrega, IEpiEntregaItem, MotivoEntregaEpi } from "../interfaces/Iepi";
+import { aplicarMovimentoEstoque } from "./EpiTipoRepository";
 
 async function transacao<T>(fn: (cliente: PoolClient) => Promise<T>): Promise<T> {
     const cliente = await pool.connect();
@@ -88,7 +89,15 @@ export class EpiEntregaRepository {
                     `,
                     [entrega.id, item.tipo_id, tipo.nome, tipo.ca, item.quantidade, item.motivo, tipo.vida_util_dias]
                 );
-                itensCriados.push(rows[0]);
+                const itemCriado = rows[0];
+                itensCriados.push(itemCriado);
+
+                // baixa automática no estoque — mesma transação da entrega, nunca
+                // bloqueia o registro mesmo que o estoque já esteja zerado/negativo
+                await aplicarMovimentoEstoque(cliente, item.tipo_id, "saida", item.quantidade, empresaId, {
+                    entregaItemId: itemCriado.id,
+                    criadoPor: cabecalho.entregue_por,
+                });
             }
 
             return { ...entrega, itens: itensCriados };
@@ -181,18 +190,31 @@ export class EpiEntregaRepository {
         return rows[0] ?? null;
     }
 
+    /** Cancela o item e ESTORNA o estoque na mesma transação — o item nunca
+     * chegou a "sair de verdade" se foi registrado por engano, então a baixa
+     * automática da entrega precisa voltar. */
     async cancelarItem(itemId: number, motivo: string, empresaId: string): Promise<IEpiEntregaItem | null> {
-        const { rows } = await pool.query(
-            `
-            UPDATE epi_entrega_itens i
-            SET cancelada_em = now(), cancelada_motivo = $1
-            FROM epi_entregas e
-            WHERE i.id = $2 AND i.entrega_id = e.id AND e.empresa_id = $3 AND i.cancelada_em IS NULL
-            RETURNING i.*
-            `,
-            [motivo, itemId, empresaId]
-        );
-        return rows[0] ?? null;
+        return transacao(async (cliente) => {
+            const { rows } = await cliente.query(
+                `
+                UPDATE epi_entrega_itens i
+                SET cancelada_em = now(), cancelada_motivo = $1
+                FROM epi_entregas e
+                WHERE i.id = $2 AND i.entrega_id = e.id AND e.empresa_id = $3 AND i.cancelada_em IS NULL
+                RETURNING i.*
+                `,
+                [motivo, itemId, empresaId]
+            );
+            const item = rows[0];
+            if (!item || item.tipo_id == null) return item ?? null;
+
+            await aplicarMovimentoEstoque(cliente, item.tipo_id, "entrada", item.quantidade, empresaId, {
+                entregaItemId: item.id,
+                motivo: `Estorno: item cancelado (${motivo})`,
+            });
+
+            return item;
+        });
     }
 
     /** Varredura do cron: só o item mais recente por par colaborador+tipo que

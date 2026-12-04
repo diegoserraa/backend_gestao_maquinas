@@ -2,7 +2,15 @@ import { Router } from "express";
 import { exigir } from "../middlewares/permissao";
 import { validarBody, protegerParamsNumericos } from "../middlewares/validate";
 import { upload } from "../middlewares/uploadMiddleware";
-import { colaboradorSchema, colaboradorImportarSchema, epiTipoSchema, epiEntregaCriarSchema, epiItemCancelarSchema, epiGrupoSchema } from "../schemas/epi";
+import {
+    colaboradorSchema,
+    colaboradorImportarSchema,
+    epiTipoSchema,
+    epiEntregaCriarSchema,
+    epiItemCancelarSchema,
+    epiGrupoSchema,
+    epiEstoqueMovimentoSchema,
+} from "../schemas/epi";
 import { ColaboradorController } from "../controllers/ColaboradorController";
 import { EpiTipoController } from "../controllers/EpiTipoController";
 import { EpiEntregaController } from "../controllers/EpiEntregaController";
@@ -36,6 +44,8 @@ epiRoutes.get("/tipos/:id", ver, t.buscarPorId);
 epiRoutes.post("/tipos", gerenciar, validarBody(epiTipoSchema), t.criar);
 epiRoutes.put("/tipos/:id", gerenciar, validarBody(epiTipoSchema), t.atualizar);
 epiRoutes.patch("/tipos/:id/status", gerenciar, t.alternarStatus);
+epiRoutes.patch("/tipos/:id/estoque", gerenciar, validarBody(epiEstoqueMovimentoSchema), t.movimentarEstoque);
+epiRoutes.get("/tipos/:id/movimentos", ver, t.listarMovimentosEstoque);
 
 epiRoutes.get("/entregas", ver, e.listarEntregas);
 epiRoutes.get("/entregas/ultima/:colaboradorId", ver, e.ultimaParaRepetir);

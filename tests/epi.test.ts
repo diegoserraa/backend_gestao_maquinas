@@ -631,3 +631,115 @@ describe("Relatório de alto nível do EPI", () => {
     expect(res.body.conformidade.totalAvaliados).toBe(0);
   });
 });
+
+describe("Estoque do EPI", () => {
+  let tipoEstoqueId: number;
+
+  beforeAll(async () => {
+    const tipo = await comoA(request(app).post("/epi/tipos")).send({
+      nome: `${fx.A.marcador}_tipo_estoque`,
+      estoque_minimo: 5,
+    });
+    tipoEstoqueId = tipo.body.id;
+  });
+
+  it("tipo nasce com estoque zerado", async () => {
+    const res = await comoA(request(app).get(`/epi/tipos/${tipoEstoqueId}`));
+    expect(res.body.estoque_atual).toBe(0);
+    expect(res.body.estoque_minimo).toBe(5);
+  });
+
+  it("técnico não movimenta estoque manual (403, sem epi.gerenciar_cadastro)", async () => {
+    const res = await comoTecnicoA(request(app).patch(`/epi/tipos/${tipoEstoqueId}/estoque`)).send({
+      tipo_movimento: "entrada",
+      quantidade: 10,
+    });
+    expect(res.status).toBe(403);
+  });
+
+  it("entrada manual soma ao estoque", async () => {
+    const res = await comoA(request(app).patch(`/epi/tipos/${tipoEstoqueId}/estoque`)).send({
+      tipo_movimento: "entrada",
+      quantidade: 10,
+      motivo: "compra inicial",
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.estoque_atual).toBe(10);
+  });
+
+  it("saída manual subtrai do estoque", async () => {
+    const res = await comoA(request(app).patch(`/epi/tipos/${tipoEstoqueId}/estoque`)).send({
+      tipo_movimento: "saida",
+      quantidade: 3,
+      motivo: "avaria",
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.estoque_atual).toBe(7);
+  });
+
+  it("registrar uma entrega baixa o estoque automaticamente", async () => {
+    const colaborador = await comoA(request(app).post("/epi/colaboradores")).send({ nome: `${fx.A.marcador}_colab_estoque` });
+    const entrega = await comoTecnicoA(request(app).post("/epi/entregas")).send({
+      colaborador_id: colaborador.body.id,
+      assinatura: ASSINATURA,
+      foto_identidade: FOTO_IDENTIDADE,
+      itens: [{ tipo_id: tipoEstoqueId, quantidade: 2, motivo: "entrega_inicial" }],
+    });
+    expect(entrega.status).toBe(201);
+
+    const tipo = await comoA(request(app).get(`/epi/tipos/${tipoEstoqueId}`));
+    expect(tipo.body.estoque_atual).toBe(5); // 7 - 2
+
+    // cancelar o item ESTORNA o estoque de volta
+    const itemId = entrega.body.itens[0].id;
+    await comoA(request(app).post(`/epi/entrega-itens/${itemId}/cancelar`)).send({ motivo: "registrado por engano" });
+    const tipoDepoisDoCancelamento = await comoA(request(app).get(`/epi/tipos/${tipoEstoqueId}`));
+    expect(tipoDepoisDoCancelamento.body.estoque_atual).toBe(7);
+  });
+
+  it("estoque pode ficar negativo — nunca bloqueia o registro de uma entrega real", async () => {
+    const tipoSemEstoque = await comoA(request(app).post("/epi/tipos")).send({ nome: `${fx.A.marcador}_tipo_sem_estoque` });
+    const colaborador = await comoA(request(app).post("/epi/colaboradores")).send({ nome: `${fx.A.marcador}_colab_sem_estoque` });
+
+    const entrega = await comoTecnicoA(request(app).post("/epi/entregas")).send({
+      colaborador_id: colaborador.body.id,
+      assinatura: ASSINATURA,
+      foto_identidade: FOTO_IDENTIDADE,
+      itens: [{ tipo_id: tipoSemEstoque.body.id, quantidade: 4, motivo: "entrega_inicial" }],
+    });
+    expect(entrega.status).toBe(201);
+
+    const tipo = await comoA(request(app).get(`/epi/tipos/${tipoSemEstoque.body.id}`));
+    expect(tipo.body.estoque_atual).toBe(-4);
+  });
+
+  it("histórico de movimentos lista do mais recente pro mais antigo", async () => {
+    const res = await comoA(request(app).get(`/epi/tipos/${tipoEstoqueId}/movimentos`));
+    expect(res.status).toBe(200);
+    expect(res.body.length).toBeGreaterThanOrEqual(4); // entrada, saida, saida da entrega, entrada do estorno
+    const motivos = res.body.map((m: any) => m.tipo_movimento);
+    expect(motivos).toContain("entrada");
+    expect(motivos).toContain("saida");
+  });
+
+  it("tipo com estoque no mínimo ou abaixo aparece em 'estoqueBaixo' no relatório", async () => {
+    await comoA(request(app).patch(`/epi/tipos/${tipoEstoqueId}/estoque`)).send({ tipo_movimento: "saida", quantidade: 3 });
+    // estoque_atual = 4, estoque_minimo = 5 -> abaixo do mínimo
+
+    const res = await comoA(request(app).get("/epi/relatorio"));
+    const encontrado = res.body.estoqueBaixo.find((e: any) => e.tipo_id === tipoEstoqueId);
+    expect(encontrado).toBeDefined();
+    expect(encontrado.estoque_atual).toBe(4);
+  });
+
+  it("B não vê nem movimenta estoque de A", async () => {
+    const semAcesso = await comoB(request(app).get(`/epi/tipos/${tipoEstoqueId}`));
+    expect(semAcesso.status).not.toBe(200);
+
+    const semMovimentar = await comoB(request(app).patch(`/epi/tipos/${tipoEstoqueId}/estoque`)).send({
+      tipo_movimento: "entrada",
+      quantidade: 100,
+    });
+    expect(semMovimentar.status).not.toBe(200);
+  });
+});
