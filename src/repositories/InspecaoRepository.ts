@@ -106,9 +106,11 @@ export class InspecaoRepository {
     async detalhar(id: number, empresaId: string): Promise<any | null> {
         const { rows } = await pool.query(
             `
-            SELECT i.*, m.nome AS maquina_nome
+            SELECT i.*, m.nome AS maquina_nome, s.nome AS setor_nome, u.nome AS tecnico_nome
             FROM inspecoes i
             JOIN maquinas m ON m.id = i.maquina_id
+            LEFT JOIN setores s ON s.id = m.setor_id
+            LEFT JOIN usuarios u ON u.id = i.tecnico_id
             WHERE i.id = $1 AND i.empresa_id = $2
             `,
             [id, empresaId]
@@ -119,11 +121,14 @@ export class InspecaoRepository {
         // os_status junto (não só o id) pra quem olha o histórico depois saber
         // em que pé a O.S. está — ou, se já finalizada, que aquela não
         // conformidade foi corrigida — sem precisar ir atrás da O.S. separado.
+        // os_resolucao/os_data_resolucao pelo mesmo motivo: a ficha em PDF
+        // precisa mostrar "o que foi feito" sem exigir permissão de ver O.S.
+        // (mesmo espírito: quem pode ver a inspeção já pode ver esse resumo).
         // anexos junto também: a foto que o técnico anexou nessa resposta
         // (origem INSPECAO_RESPOSTA) não aparecia em lugar nenhum do histórico.
         const { rows: respostas } = await pool.query(
             `
-            SELECT r.*, os.status AS os_status,
+            SELECT r.*, os.status AS os_status, os.resolucao AS os_resolucao, os.data_resolucao AS os_data_resolucao,
                 COALESCE(
                     (SELECT json_agg(json_build_object('id', a.id, 'nome_arquivo', a.nome_arquivo, 'url_arquivo', a.url_arquivo) ORDER BY a.created_at)
                        FROM anexos a WHERE a.inspecao_resposta_id = r.id),
