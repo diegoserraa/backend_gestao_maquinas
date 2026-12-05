@@ -20,6 +20,7 @@ export class EpiConformidadeService {
                     colaborador_id: linha.colaborador_id,
                     colaborador_nome: linha.colaborador_nome,
                     matricula: linha.matricula,
+                    foto_url: linha.foto_url,
                     grupo_id: linha.grupo_id,
                     grupo_nome: linha.grupo_nome,
                     itens: [],

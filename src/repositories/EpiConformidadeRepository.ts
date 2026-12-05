@@ -4,6 +4,7 @@ interface LinhaConformidade {
     colaborador_id: number;
     colaborador_nome: string;
     matricula: string | null;
+    foto_url: string | null;
     grupo_id: number;
     grupo_nome: string;
     tipo_id: number;
@@ -26,7 +27,7 @@ export class EpiConformidadeRepository {
         const { rows } = await pool.query(
             `
             WITH exigencias AS (
-                SELECT c.id AS colaborador_id, c.nome AS colaborador_nome, c.matricula,
+                SELECT c.id AS colaborador_id, c.nome AS colaborador_nome, c.matricula, c.foto_url,
                        g.id AS grupo_id, g.nome AS grupo_nome,
                        t.id AS tipo_id, t.nome AS tipo_nome
                   FROM colaboradores c
@@ -46,7 +47,7 @@ export class EpiConformidadeRepository {
                  WHERE i.cancelada_em IS NULL AND e.empresa_id = $1
                  ORDER BY e.colaborador_id, i.tipo_id, i.criado_em DESC
             )
-            SELECT ex.colaborador_id, ex.colaborador_nome, ex.matricula, ex.grupo_id, ex.grupo_nome,
+            SELECT ex.colaborador_id, ex.colaborador_nome, ex.matricula, ex.foto_url, ex.grupo_id, ex.grupo_nome,
                    ex.tipo_id, ex.tipo_nome,
                    CASE
                        WHEN ui.tipo_id IS NULL THEN 'faltando'
