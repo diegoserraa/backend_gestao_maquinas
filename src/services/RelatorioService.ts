@@ -1230,7 +1230,22 @@ export class RelatorioService {
   }
 
   async ExportarEstoqueEpi(filtros: FiltrosRelatorioEstoqueEpi): Promise<ExcelJS.Buffer> {
-    const dados = await this.repository.estoqueEpi(filtros);
+    const bruto = await this.repository.estoqueEpi(filtros);
+    // a consulta vem ordenada só por data (mais recente primeiro) — aqui
+    // reagrupa por tipo de EPI (mantendo a ordem relativa de cada grupo)
+    // antes de exportar, senão eventos de tipos diferentes ficam
+    // intercalados na planilha e o "saldo depois" parece pular sem sentido
+    // de uma linha pra outra, mesmo com o autofiltro disponível
+    const ordem: number[] = [];
+    const porTipo = new Map<number, typeof bruto>();
+    for (const item of bruto) {
+      if (!porTipo.has(item.tipo_id)) {
+        porTipo.set(item.tipo_id, []);
+        ordem.push(item.tipo_id);
+      }
+      porTipo.get(item.tipo_id)!.push(item);
+    }
+    const dados = ordem.flatMap((tipoId) => porTipo.get(tipoId)!);
 
     const workbook = new ExcelJS.Workbook();
     workbook.creator = "Sistema de Manutenção";
