@@ -397,4 +397,41 @@ export class RelatorioController {
 
     return res.json(dados);
   };
+
+  /* =====================================================
+     RASTREABILIDADE DE ESTOQUE DE EPI
+  ===================================================== */
+
+  ExportarEstoqueEpi = async (req: Request, res: Response) => {
+    const { dataInicial, dataFinal, tipoId } = req.query;
+
+    const filtros = {
+      empresaId: req.empresaId!,
+      dataInicial: dataInicial ? String(dataInicial) : undefined,
+      dataFinal: dataFinal ? String(dataFinal) : undefined,
+      tipoId: tipoId !== undefined && tipoId !== null ? Number(tipoId) : undefined,
+    };
+
+    const arquivo = await this.service.ExportarEstoqueEpi(filtros);
+
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", 'attachment; filename="estoque-de-epi.xlsx"');
+
+    return res.send(arquivo);
+  };
+
+  previewEstoqueEpi = async (req: Request, res: Response) => {
+    const { dataInicial, dataFinal, tipoId } = req.query;
+
+    const filtros = {
+      empresaId: req.empresaId!,
+      dataInicial: dataInicial ? String(dataInicial) : undefined,
+      dataFinal: dataFinal ? String(dataFinal) : undefined,
+      tipoId: tipoId !== undefined && tipoId !== null ? Number(tipoId) : undefined,
+    };
+
+    const dados = await this.service.previewEstoqueEpi(filtros);
+
+    return res.json(dados);
+  };
 }

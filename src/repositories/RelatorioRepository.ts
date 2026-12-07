@@ -6,11 +6,13 @@ import {
   FiltrosRelatorioTecnico,
   FiltrosRelatorioAlerta,
   FiltrosRelatorioInspecao,
+  FiltrosRelatorioEstoqueEpi,
   RelatorioOS,
   RelatorioIndicadorMaquina,
   RelatorioProdutividadeTecnico,
   RelatorioAlertaMonitoramento,
   RelatorioInspecao,
+  RelatorioEstoqueEpiItem,
 } from "../interfaces/Irelatorio";
 
 
@@ -1064,6 +1066,82 @@ export class RelatorioRepository {
 
       GROUP BY i.id, m.nome, s.nome, i.modelo_nome, u.nome, i.criado_em
       ORDER BY i.criado_em DESC
+      `,
+      params
+    );
+
+    return rows;
+  }
+
+  /* =====================================================
+     RASTREABILIDADE DE ESTOQUE DE EPI (entradas, saídas e trocas de CA,
+     numa timeline só — UNION ALL de duas tabelas de naturezas diferentes)
+  ===================================================== */
+
+  async estoqueEpi(filtros: FiltrosRelatorioEstoqueEpi): Promise<RelatorioEstoqueEpiItem[]> {
+    const params: any[] = [filtros.empresaId];
+    const condicoesMovimento: string[] = [`m.empresa_id = $1`];
+    const condicoesTroca: string[] = [`h.empresa_id = $1`];
+    let paramIndex = 2;
+
+    if (filtros.dataInicial) {
+      condicoesMovimento.push(`m.criado_em >= $${paramIndex}::date`);
+      condicoesTroca.push(`h.criado_em >= $${paramIndex}::date`);
+      params.push(filtros.dataInicial);
+      paramIndex++;
+    }
+
+    if (filtros.dataFinal) {
+      condicoesMovimento.push(`m.criado_em < ($${paramIndex}::date + INTERVAL '1 day')`);
+      condicoesTroca.push(`h.criado_em < ($${paramIndex}::date + INTERVAL '1 day')`);
+      params.push(filtros.dataFinal);
+      paramIndex++;
+    }
+
+    if (filtros.tipoId !== undefined && filtros.tipoId !== null) {
+      condicoesMovimento.push(`m.tipo_id = $${paramIndex}`);
+      condicoesTroca.push(`h.tipo_id = $${paramIndex}`);
+      params.push(filtros.tipoId);
+      paramIndex++;
+    }
+
+    const { rows } = await pool.query(
+      `
+      SELECT
+        'mov-' || m.id AS id,
+        m.criado_em AS data,
+        m.tipo_movimento AS evento,
+        m.tipo_id,
+        et.nome AS tipo_nome,
+        m.quantidade,
+        COALESCE(m.motivo, CASE WHEN m.entrega_item_id IS NOT NULL THEN 'Entrega de EPI' END) AS detalhe,
+        u.nome AS responsavel_nome,
+        emp.nome AS empresa_nome
+      FROM epi_estoque_movimentos m
+      JOIN epi_tipos et ON et.id = m.tipo_id
+      JOIN empresas emp ON emp.id = m.empresa_id
+      LEFT JOIN usuarios u ON u.id = m.criado_por
+      WHERE ${condicoesMovimento.join(" AND ")}
+
+      UNION ALL
+
+      SELECT
+        'ca-' || h.id AS id,
+        h.criado_em AS data,
+        'troca_ca' AS evento,
+        h.tipo_id,
+        h.tipo_nome,
+        NULL AS quantidade,
+        'CA ' || COALESCE(h.ca_anterior, '—') || ' → ' || COALESCE(h.ca_novo, '—')
+          || ' · sobravam ' || h.estoque_no_momento || ' unidade(s) do CA anterior' AS detalhe,
+        u2.nome AS responsavel_nome,
+        emp2.nome AS empresa_nome
+      FROM epi_ca_historico h
+      JOIN empresas emp2 ON emp2.id = h.empresa_id
+      LEFT JOIN usuarios u2 ON u2.id = h.trocado_por
+      WHERE ${condicoesTroca.join(" AND ")}
+
+      ORDER BY data DESC
       `,
       params
     );

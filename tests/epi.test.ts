@@ -1088,3 +1088,61 @@ describe("Alerta de estoque baixo (evento, não cron)", () => {
     expect(await contarNotificacoes()).toBe(antes);
   });
 });
+
+describe("Relatório de rastreabilidade de estoque de EPI", () => {
+  let tipoId: number;
+
+  beforeAll(async () => {
+    const tipo = await comoA(request(app).post("/epi/tipos")).send({
+      nome: `${fx.A.marcador}_tipo_relatorio_estoque`,
+      ca: "R1",
+    });
+    tipoId = tipo.body.id;
+
+    await comoA(request(app).patch(`/epi/tipos/${tipoId}/estoque`)).send({ tipo_movimento: "entrada", quantidade: 20, motivo: "compra inicial" });
+    await comoA(request(app).patch(`/epi/tipos/${tipoId}/estoque`)).send({
+      tipo_movimento: "entrada",
+      quantidade: 5,
+      novo_ca: "R2",
+      nova_validade_ca: "2032-01-01",
+    });
+    await comoA(request(app).patch(`/epi/tipos/${tipoId}/estoque`)).send({ tipo_movimento: "saida", quantidade: 2, motivo: "avaria" });
+  });
+
+  it("A vê os 4 eventos (2 entradas, 1 saída, 1 troca de CA) misturados numa timeline só", async () => {
+    const res = await comoA(request(app).get(`/relatorios/epi-estoque/preview?tipoId=${tipoId}`));
+    expect(res.status).toBe(200);
+    expect(res.body.length).toBe(4);
+
+    const eventos = res.body.map((e: any) => e.evento).sort();
+    expect(eventos).toEqual(["entrada", "entrada", "saida", "troca_ca"]);
+
+    const troca = res.body.find((e: any) => e.evento === "troca_ca");
+    expect(troca.detalhe).toContain("R1");
+    expect(troca.detalhe).toContain("R2");
+    expect(troca.quantidade).toBeNull();
+
+    const saida = res.body.find((e: any) => e.evento === "saida");
+    expect(saida.detalhe).toBe("avaria");
+    expect(saida.quantidade).toBe(2);
+  });
+
+  it("B não vê os eventos de estoque de A (isolado por empresa)", async () => {
+    const res = await comoB(request(app).get(`/relatorios/epi-estoque/preview?tipoId=${tipoId}`));
+    expect(res.status).toBe(200);
+    expect(res.body.length).toBe(0);
+  });
+
+  it("filtro por tipoId de outro tipo não traz os eventos desse", async () => {
+    const outroTipo = await comoA(request(app).post("/epi/tipos")).send({ nome: `${fx.A.marcador}_tipo_relatorio_outro` });
+    const res = await comoA(request(app).get(`/relatorios/epi-estoque/preview?tipoId=${outroTipo.body.id}`));
+    expect(res.status).toBe(200);
+    expect(res.body.length).toBe(0);
+  });
+
+  it("exporta em Excel (xlsx) com status 200", async () => {
+    const res = await comoA(request(app).get(`/relatorios/epi-estoque?tipoId=${tipoId}`));
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toContain("spreadsheetml");
+  });
+});

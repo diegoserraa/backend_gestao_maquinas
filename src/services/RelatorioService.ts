@@ -6,6 +6,7 @@ import {
   FiltrosRelatorioTecnico,
   FiltrosRelatorioAlerta,
   FiltrosRelatorioInspecao,
+  FiltrosRelatorioEstoqueEpi,
 } from "../interfaces/Irelatorio";
 
 import {
@@ -1215,6 +1216,67 @@ export class RelatorioService {
     });
 
     worksheet.autoFilter = { from: "A2", to: "K2" };
+    worksheet.views = [{ state: "frozen", ySplit: 2 }];
+
+    return workbook.xlsx.writeBuffer();
+  }
+
+  /* =====================================================
+     RASTREABILIDADE DE ESTOQUE DE EPI
+  ===================================================== */
+
+  async previewEstoqueEpi(filtros: FiltrosRelatorioEstoqueEpi) {
+    return this.repository.estoqueEpi(filtros);
+  }
+
+  async ExportarEstoqueEpi(filtros: FiltrosRelatorioEstoqueEpi): Promise<ExcelJS.Buffer> {
+    const dados = await this.repository.estoqueEpi(filtros);
+
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = "Sistema de Manutenção";
+    workbook.created = new Date();
+
+    const worksheet = workbook.addWorksheet("Estoque de EPI");
+
+    worksheet.mergeCells("A1:F1");
+    const titulo = worksheet.getCell("A1");
+    titulo.value = "Rastreabilidade de Estoque de EPI";
+    titulo.font = { bold: true, size: 16 };
+    titulo.alignment = { horizontal: "center", vertical: "middle" };
+    worksheet.getRow(1).height = 28;
+
+    worksheet.columns = [
+      { key: "data", width: 18 },
+      { key: "tipo_nome", width: 25 },
+      { key: "evento", width: 14 },
+      { key: "quantidade", width: 12 },
+      { key: "detalhe", width: 50 },
+      { key: "responsavel_nome", width: 20 },
+    ];
+
+    const headerRow = worksheet.getRow(2);
+    headerRow.values = ["Data", "Tipo de EPI", "Evento", "Quantidade", "Detalhe", "Responsável"];
+    headerRow.font = { bold: true };
+    headerRow.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+    headerRow.height = 24;
+
+    const ROTULO_EVENTO: Record<string, string> = { entrada: "Entrada", saida: "Saída", troca_ca: "Troca de CA" };
+    const COR_EVENTO: Record<string, string> = { entrada: "FF15803D", saida: "FFB91C1C", troca_ca: "FF1D4ED8" };
+
+    dados.forEach((item) => {
+      const row = worksheet.addRow({
+        data: this.formatarDataHora(item.data),
+        tipo_nome: item.tipo_nome,
+        evento: ROTULO_EVENTO[item.evento] ?? item.evento,
+        quantidade: item.quantidade ?? "-",
+        detalhe: item.detalhe ?? "-",
+        responsavel_nome: item.responsavel_nome ?? "-",
+      });
+      row.alignment = { vertical: "middle", wrapText: true };
+      row.getCell("evento").font = { bold: true, color: { argb: COR_EVENTO[item.evento] ?? "FF334155" } };
+    });
+
+    worksheet.autoFilter = { from: "A2", to: "F2" };
     worksheet.views = [{ state: "frozen", ySplit: 2 }];
 
     return workbook.xlsx.writeBuffer();

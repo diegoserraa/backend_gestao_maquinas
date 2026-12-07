@@ -36,4 +36,10 @@ relatorioRoutes.get("/alertas/preview", exigir("relatorios.ver"), relatorioContr
 relatorioRoutes.get("/inspecoes", exigir("relatorios.exportar"), relatorioController.ExportarInspecoes);
 relatorioRoutes.get("/inspecoes/preview", exigir("relatorios.ver"), relatorioController.previewInspecoes);
 
+/* =========================
+   RASTREABILIDADE DE ESTOQUE DE EPI
+========================= */
+relatorioRoutes.get("/epi-estoque", exigir("relatorios.exportar"), relatorioController.ExportarEstoqueEpi);
+relatorioRoutes.get("/epi-estoque/preview", exigir("relatorios.ver"), relatorioController.previewEstoqueEpi);
+
 export { relatorioRoutes };

@@ -111,6 +111,32 @@ export interface RelatorioInspecao {
   situacao: "ok" | "pendente" | "resolvida" | "cancelada" | "sem_os";
 }
 
+export interface FiltrosRelatorioEstoqueEpi {
+  empresaId: string;
+  dataInicial?: string;
+  dataFinal?: string;
+  tipoId?: number;
+}
+
+/** Uma linha por EVENTO de rastreabilidade — entrada, saída (incluindo o
+ * encerramento de lote anterior) ou troca de CA, numa timeline só (ver
+ * RelatorioRepository.estoqueEpi, que faz UNION ALL de epi_estoque_movimentos
+ * e epi_ca_historico). `id` é prefixado por origem pra nunca colidir entre
+ * as duas tabelas. */
+export interface RelatorioEstoqueEpiItem {
+  id: string;
+  data: Date;
+  evento: "entrada" | "saida" | "troca_ca";
+  tipo_id: number;
+  tipo_nome: string;
+  quantidade: number | null;
+  detalhe: string | null;
+  responsavel_nome: string | null;
+  /** repetido em toda linha de propósito — evita um round-trip à parte só
+   * pra nome da empresa no cabeçalho do PDF (ver epiEstoqueRelatorioPdf.ts) */
+  empresa_nome: string;
+}
+
 export interface RelatorioIndicadorMaquina {
   maquina_id: number;
   maquina_nome: string;
