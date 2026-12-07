@@ -22,6 +22,9 @@ import { IEpiTipo, TipoMovimentoEstoqueEpi } from "../interfaces/Iepi";
  * dedup antigo poderia silenciar um aviso que deveria disparar de novo pro
  * CA novo.
  */
+/** Devolve o estoque_atual de ANTES da troca — quem chama usa esse número
+ * pra, opcionalmente, encerrar o lote anterior (dar saída exatamente dessa
+ * quantidade logo em seguida). */
 async function registrarTrocaDeCa(
     cliente: PoolClient,
     tipoId: number,
@@ -29,7 +32,7 @@ async function registrarTrocaDeCa(
     novaValidade: string | null,
     empresaId: string,
     usuarioId: number
-): Promise<void> {
+): Promise<number> {
     const { rows } = await cliente.query(
         `SELECT nome, ca, validade_ca, estoque_atual FROM epi_tipos WHERE id = $1 AND empresa_id = $2 FOR UPDATE`,
         [tipoId, empresaId]
@@ -50,6 +53,8 @@ async function registrarTrocaDeCa(
         `UPDATE epi_tipos SET ca = $1, validade_ca = $2, ca_notificado_em = NULL, ca_notificado_vencendo_em = NULL WHERE id = $3`,
         [novoCa, novaValidade, tipoId]
     );
+
+    return atual.estoque_atual;
 }
 
 export async function aplicarMovimentoEstoque(
@@ -150,17 +155,36 @@ export class EpiTipoRepository {
         motivo: string | null,
         usuarioId: number,
         empresaId: string,
-        trocaCa?: { novoCa: string | null; novaValidade: string | null }
+        trocaCa?: {
+            novoCa: string | null;
+            novaValidade: string | null;
+            /** dá saída, na mesma transação, de tudo que sobrava do CA
+             * anterior — pra quem está fechando aquele lote de vez (perda,
+             * modelo descontinuado), em vez de deixar o saldo combinado com
+             * o lote novo pra sempre. Nunca o padrão: só quando a pessoa
+             * pede explicitamente (ver EpiTipoService.movimentarEstoque). */
+            encerrarLoteAnterior?: boolean;
+            motivoEncerramento?: string | null;
+        }
     ): Promise<IEpiTipo> {
         const cliente = await pool.connect();
         try {
             await cliente.query("BEGIN");
             // a troca de CA roda ANTES da movimentação de quantidade, pra
             // capturar o estoque_atual de antes do lote novo entrar
+            let estoqueAntesDaTroca: number | undefined;
             if (trocaCa) {
-                await registrarTrocaDeCa(cliente, tipoId, trocaCa.novoCa, trocaCa.novaValidade, empresaId, usuarioId);
+                estoqueAntesDaTroca = await registrarTrocaDeCa(cliente, tipoId, trocaCa.novoCa, trocaCa.novaValidade, empresaId, usuarioId);
             }
-            const tipo = await aplicarMovimentoEstoque(cliente, tipoId, movimento, quantidade, empresaId, { motivo, criadoPor: usuarioId });
+            let tipo = await aplicarMovimentoEstoque(cliente, tipoId, movimento, quantidade, empresaId, { motivo, criadoPor: usuarioId });
+
+            if (trocaCa?.encerrarLoteAnterior && estoqueAntesDaTroca && estoqueAntesDaTroca > 0) {
+                tipo = await aplicarMovimentoEstoque(cliente, tipoId, "saida", estoqueAntesDaTroca, empresaId, {
+                    motivo: trocaCa.motivoEncerramento || "Lote anterior encerrado (troca de CA)",
+                    criadoPor: usuarioId,
+                });
+            }
+
             await cliente.query("COMMIT");
             return tipo;
         } catch (erro) {

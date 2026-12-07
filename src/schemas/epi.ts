@@ -41,9 +41,13 @@ export const epiEstoqueMovimentoSchema = z.object({
     quantidade: z.coerce.number().int().min(1).max(100_000),
     motivo: textoOpcional(300),
     // só fazem sentido numa "entrada" (lote novo chegando) — o service ignora
-    // esses dois campos se vierem numa "saida"
+    // esses campos se vierem numa "saida"
     novo_ca: textoOpcional(30),
     nova_validade_ca: textoOpcional(10), // YYYY-MM-DD
+    // dá saída do que sobrava do CA anterior na mesma hora da troca — só
+    // some sentido junto com novo_ca/nova_validade_ca
+    encerrar_lote_anterior: z.coerce.boolean().optional(),
+    motivo_encerramento: textoOpcional(300),
 });
 
 const ASSINATURA_PREFIXO = "data:image/png;base64,";

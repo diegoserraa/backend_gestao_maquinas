@@ -52,7 +52,7 @@ export class EpiTipoController {
     // PATCH /epi/tipos/:id/estoque   body: { tipo_movimento, quantidade, motivo?, novo_ca?, nova_validade_ca? }
     movimentarEstoque = async (req: Request, res: Response) => {
         try {
-            const { tipo_movimento, quantidade, motivo, novo_ca, nova_validade_ca } = req.body;
+            const { tipo_movimento, quantidade, motivo, novo_ca, nova_validade_ca, encerrar_lote_anterior, motivo_encerramento } = req.body;
             const tipo = await this.service.movimentarEstoque(
                 Number(req.params.id),
                 tipo_movimento,
@@ -61,7 +61,9 @@ export class EpiTipoController {
                 req.user!.id,
                 req.empresaId!,
                 novo_ca,
-                nova_validade_ca
+                nova_validade_ca,
+                encerrar_lote_anterior,
+                motivo_encerramento
             );
             return res.json(tipo);
         } catch (e: any) {

@@ -49,17 +49,28 @@ export class EpiTipoService {
         usuarioId: number,
         empresaId: string,
         novoCa?: string,
-        novaValidadeCa?: string
+        novaValidadeCa?: string,
+        encerrarLoteAnterior?: boolean,
+        motivoEncerramento?: string
     ): Promise<IEpiTipo> {
         await this.buscarPorId(tipoId, empresaId); // 404 limpo se não existir/for de outra empresa
         // troca de CA só faz sentido numa entrada (lote novo chegando) — em
-        // qualquer outro caso os dois campos são simplesmente ignorados
+        // qualquer outro caso esses campos são simplesmente ignorados
         const trocaCa =
             movimento === "entrada" && (novoCa !== undefined || novaValidadeCa !== undefined)
-                ? { novoCa: novoCa ?? null, novaValidade: novaValidadeCa ?? null }
+                ? {
+                      novoCa: novoCa ?? null,
+                      novaValidade: novaValidadeCa ?? null,
+                      encerrarLoteAnterior,
+                      motivoEncerramento,
+                  }
                 : undefined;
         const tipo = await this.repo.movimentarManual(tipoId, movimento, quantidade, motivo ?? null, usuarioId, empresaId, trocaCa);
-        if (movimento === "saida") await this.verificarEstoqueBaixo(tipoId, empresaId);
+        // seguro chamar sempre: só dispara de verdade quando o estoque FINAL
+        // está mesmo no/abaixo do mínimo (ver reivindicarAvisoEstoqueBaixo) —
+        // cobre tanto uma saída manual direta quanto o encerramento do lote
+        // anterior embutido numa entrada
+        await this.verificarEstoqueBaixo(tipoId, empresaId);
         return tipo;
     }
 

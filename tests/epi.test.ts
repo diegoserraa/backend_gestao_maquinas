@@ -861,6 +861,146 @@ describe("Troca de CA no estoque", () => {
   });
 });
 
+describe("Encerrar lote anterior (troca de CA)", () => {
+  let tipoId: number;
+
+  beforeAll(async () => {
+    const tipo = await comoA(request(app).post("/epi/tipos")).send({
+      nome: `${fx.A.marcador}_tipo_encerrar_lote`,
+      ca: "A1",
+      estoque_minimo: 5,
+    });
+    tipoId = tipo.body.id;
+
+    // 20 unidades do CA "A1" em mãos antes de qualquer troca
+    await comoA(request(app).patch(`/epi/tipos/${tipoId}/estoque`)).send({
+      tipo_movimento: "entrada",
+      quantidade: 20,
+    });
+  });
+
+  it("entrada com novo_ca + encerrar_lote_anterior dá saída exata do que sobrava, não soma", async () => {
+    const res = await comoA(request(app).patch(`/epi/tipos/${tipoId}/estoque`)).send({
+      tipo_movimento: "entrada",
+      quantidade: 10,
+      novo_ca: "B2",
+      nova_validade_ca: "2031-01-01",
+      encerrar_lote_anterior: true,
+      motivo_encerramento: "Modelo descontinuado",
+    });
+    expect(res.status).toBe(200);
+    // sem encerrar seria 20 + 10 = 30; com o lote anterior encerrado, os 20
+    // antigos saem e só os 10 novos ficam
+    expect(res.body.estoque_atual).toBe(10);
+    expect(res.body.ca).toBe("B2");
+
+    // o snapshot do histórico de CA continua mostrando o que REALMENTE
+    // sobrava no instante da troca (20) — não é afetado pelo encerramento
+    const historico = await comoA(request(app).get(`/epi/tipos/${tipoId}/ca-historico`));
+    expect(historico.body[0].estoque_no_momento).toBe(20);
+
+    const movimentos = await comoA(request(app).get(`/epi/tipos/${tipoId}/movimentos`));
+    const saidaDoEncerramento = movimentos.body.find((m: any) => m.tipo_movimento === "saida" && m.motivo === "Modelo descontinuado");
+    expect(saidaDoEncerramento).toBeDefined();
+    expect(saidaDoEncerramento.quantidade).toBe(20);
+  });
+
+  it("sem motivo_encerramento, usa um motivo padrão (nunca fica em branco na auditoria)", async () => {
+    // recompõe estoque e CA pra testar de novo isoladamente
+    await comoA(request(app).patch(`/epi/tipos/${tipoId}/estoque`)).send({ tipo_movimento: "entrada", quantidade: 15 });
+    // agora: 10 (do teste anterior) + 15 = 25 do CA "B2"
+
+    await comoA(request(app).patch(`/epi/tipos/${tipoId}/estoque`)).send({
+      tipo_movimento: "entrada",
+      quantidade: 3,
+      novo_ca: "C3",
+      encerrar_lote_anterior: true,
+      // motivo_encerramento omitido de propósito
+    });
+
+    const movimentos = await comoA(request(app).get(`/epi/tipos/${tipoId}/movimentos`));
+    const saida = movimentos.body.find((m: any) => m.tipo_movimento === "saida" && m.quantidade === 25);
+    expect(saida).toBeDefined();
+    expect(saida.motivo).toBe("Lote anterior encerrado (troca de CA)");
+
+    const tipo = await comoA(request(app).get(`/epi/tipos/${tipoId}`));
+    expect(tipo.body.estoque_atual).toBe(3); // só o lote novo
+  });
+
+  it("encerrar_lote_anterior sem novo_ca é ignorado (não é uma troca de CA de verdade)", async () => {
+    const antes = await comoA(request(app).get(`/epi/tipos/${tipoId}`));
+    const res = await comoA(request(app).patch(`/epi/tipos/${tipoId}/estoque`)).send({
+      tipo_movimento: "entrada",
+      quantidade: 7,
+      encerrar_lote_anterior: true,
+      motivo_encerramento: "não deveria ter efeito nenhum",
+    });
+    expect(res.status).toBe(200);
+    // sem novo_ca não existe troca, então não existe "lote anterior" pra
+    // encerrar — a entrada soma normalmente, sem nenhuma saída extra
+    expect(res.body.estoque_atual).toBe(antes.body.estoque_atual + 7);
+    expect(res.body.ca).toBe(antes.body.ca);
+  });
+
+  it("encerrar_lote_anterior quando não sobrava nada (estoque zerado) não cria saída de 0", async () => {
+    const tipoZerado = await comoA(request(app).post("/epi/tipos")).send({
+      nome: `${fx.A.marcador}_tipo_sem_sobra`,
+      ca: "X1",
+    });
+    const res = await comoA(request(app).patch(`/epi/tipos/${tipoZerado.body.id}/estoque`)).send({
+      tipo_movimento: "entrada",
+      quantidade: 8,
+      novo_ca: "Y2",
+      encerrar_lote_anterior: true,
+      motivo_encerramento: "não deveria gerar saída",
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.estoque_atual).toBe(8); // nada a encerrar, só a entrada
+
+    const movimentos = await comoA(request(app).get(`/epi/tipos/${tipoZerado.body.id}/movimentos`));
+    expect(movimentos.body.some((m: any) => m.tipo_movimento === "saida")).toBe(false);
+  });
+
+  it("o encerramento do lote anterior também dispara o alerta de estoque baixo quando o saldo final cruza o mínimo", async () => {
+    const tipoBaixo = await comoA(request(app).post("/epi/tipos")).send({
+      nome: `${fx.A.marcador}_tipo_encerrar_estoque_baixo`,
+      ca: "M1",
+      estoque_minimo: 10,
+    });
+    await comoA(request(app).patch(`/epi/tipos/${tipoBaixo.body.id}/estoque`)).send({ tipo_movimento: "entrada", quantidade: 30 });
+
+    const { rows: antes } = await pool.query(
+      `SELECT COUNT(*)::int n FROM notificacoes WHERE empresa_id = $1 AND tipo = 'EPI_ALERTA_ESTOQUE'`,
+      [fx.A.empresaId]
+    );
+
+    // troca de CA com só 3 no lote novo + encerra os 30 antigos -> saldo final 3, abaixo do mínimo (10)
+    await comoA(request(app).patch(`/epi/tipos/${tipoBaixo.body.id}/estoque`)).send({
+      tipo_movimento: "entrada",
+      quantidade: 3,
+      novo_ca: "N2",
+      encerrar_lote_anterior: true,
+      motivo_encerramento: "troca de fornecedor",
+    });
+
+    const { rows: depois } = await pool.query(
+      `SELECT COUNT(*)::int n FROM notificacoes WHERE empresa_id = $1 AND tipo = 'EPI_ALERTA_ESTOQUE'`,
+      [fx.A.empresaId]
+    );
+    expect(depois[0].n).toBeGreaterThan(antes[0].n);
+  });
+
+  it("técnico não movimenta estoque, então também não encerra lote (403)", async () => {
+    const res = await comoTecnicoA(request(app).patch(`/epi/tipos/${tipoId}/estoque`)).send({
+      tipo_movimento: "entrada",
+      quantidade: 1,
+      novo_ca: "Z9",
+      encerrar_lote_anterior: true,
+    });
+    expect(res.status).toBe(403);
+  });
+});
+
 describe("Alerta de estoque baixo (evento, não cron)", () => {
   let tipoAlertaId: number;
 
