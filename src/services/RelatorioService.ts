@@ -1238,24 +1238,33 @@ export class RelatorioService {
 
     const worksheet = workbook.addWorksheet("Estoque de EPI");
 
-    worksheet.mergeCells("A1:F1");
+    worksheet.mergeCells("A1:G1");
     const titulo = worksheet.getCell("A1");
     titulo.value = "Rastreabilidade de Estoque de EPI";
     titulo.font = { bold: true, size: 16 };
     titulo.alignment = { horizontal: "center", vertical: "middle" };
     worksheet.getRow(1).height = 28;
 
+    worksheet.mergeCells("A2:G2");
+    const legenda = worksheet.getCell("A2");
+    legenda.value =
+      "Entrada = unidades que chegaram  ·  Saída = unidades que saíram (uso, perda, descarte)  ·  Troca de CA = troca de certificado, não muda a quantidade  ·  Saldo depois = quanto ficou em estoque após aquele evento";
+    legenda.font = { italic: true, size: 9, color: { argb: "FF64748B" } };
+    legenda.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+    worksheet.getRow(2).height = 26;
+
     worksheet.columns = [
       { key: "data", width: 18 },
       { key: "tipo_nome", width: 25 },
       { key: "evento", width: 14 },
       { key: "quantidade", width: 12 },
+      { key: "saldo_apos", width: 14 },
       { key: "detalhe", width: 50 },
       { key: "responsavel_nome", width: 20 },
     ];
 
-    const headerRow = worksheet.getRow(2);
-    headerRow.values = ["Data", "Tipo de EPI", "Evento", "Quantidade", "Detalhe", "Responsável"];
+    const headerRow = worksheet.getRow(3);
+    headerRow.values = ["Data", "Tipo de EPI", "Evento", "Quantidade", "Saldo depois", "O que aconteceu", "Responsável"];
     headerRow.font = { bold: true };
     headerRow.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
     headerRow.height = 24;
@@ -1269,6 +1278,7 @@ export class RelatorioService {
         tipo_nome: item.tipo_nome,
         evento: ROTULO_EVENTO[item.evento] ?? item.evento,
         quantidade: item.quantidade ?? "-",
+        saldo_apos: item.saldo_apos ?? "-",
         detalhe: item.detalhe ?? "-",
         responsavel_nome: item.responsavel_nome ?? "-",
       });
@@ -1276,8 +1286,8 @@ export class RelatorioService {
       row.getCell("evento").font = { bold: true, color: { argb: COR_EVENTO[item.evento] ?? "FF334155" } };
     });
 
-    worksheet.autoFilter = { from: "A2", to: "F2" };
-    worksheet.views = [{ state: "frozen", ySplit: 2 }];
+    worksheet.autoFilter = { from: "A3", to: "G3" };
+    worksheet.views = [{ state: "frozen", ySplit: 3 }];
 
     return workbook.xlsx.writeBuffer();
   }

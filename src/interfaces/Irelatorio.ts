@@ -132,6 +132,12 @@ export interface RelatorioEstoqueEpiItem {
   quantidade: number | null;
   detalhe: string | null;
   responsavel_nome: string | null;
+  /** quantidade em estoque IMEDIATAMENTE depois desse evento (soma corrida
+   * de todas as entradas/saídas daquele tipo, calculada no banco) — null em
+   * troca_ca, que não move quantidade. É o que deixa o relatório legível pra
+   * quem não é da área: cada linha já mostra "ficou com quantos" sem precisar
+   * somar as linhas anteriores de cabeça. */
+  saldo_apos: number | null;
   /** repetido em toda linha de propósito — evita um round-trip à parte só
    * pra nome da empresa no cabeçalho do PDF (ver epiEstoqueRelatorioPdf.ts) */
   empresa_nome: string;

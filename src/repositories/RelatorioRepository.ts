@@ -1080,48 +1080,75 @@ export class RelatorioRepository {
 
   async estoqueEpi(filtros: FiltrosRelatorioEstoqueEpi): Promise<RelatorioEstoqueEpiItem[]> {
     const params: any[] = [filtros.empresaId];
-    const condicoesMovimento: string[] = [`m.empresa_id = $1`];
+    // filtro de tipo entra ANTES da janela (soma corrida) — só reduz quais
+    // tipos entram na conta, não estraga a soma de cada um; filtro de data
+    // só pode entrar DEPOIS da janela, senão o saldo corrido "recomeçaria"
+    // no meio do período e mostraria um número errado pra quem só quer ver
+    // os últimos 30 dias, por exemplo.
+    const condicoesMovimentoBase: string[] = [`m.empresa_id = $1`];
     const condicoesTroca: string[] = [`h.empresa_id = $1`];
+    const condicoesDataSaldo: string[] = [];
     let paramIndex = 2;
 
+    if (filtros.tipoId !== undefined && filtros.tipoId !== null) {
+      condicoesMovimentoBase.push(`m.tipo_id = $${paramIndex}`);
+      condicoesTroca.push(`h.tipo_id = $${paramIndex}`);
+      params.push(filtros.tipoId);
+      paramIndex++;
+    }
+
     if (filtros.dataInicial) {
-      condicoesMovimento.push(`m.criado_em >= $${paramIndex}::date`);
+      condicoesDataSaldo.push(`data >= $${paramIndex}::date`);
       condicoesTroca.push(`h.criado_em >= $${paramIndex}::date`);
       params.push(filtros.dataInicial);
       paramIndex++;
     }
 
     if (filtros.dataFinal) {
-      condicoesMovimento.push(`m.criado_em < ($${paramIndex}::date + INTERVAL '1 day')`);
+      condicoesDataSaldo.push(`data < ($${paramIndex}::date + INTERVAL '1 day')`);
       condicoesTroca.push(`h.criado_em < ($${paramIndex}::date + INTERVAL '1 day')`);
       params.push(filtros.dataFinal);
       paramIndex++;
     }
 
-    if (filtros.tipoId !== undefined && filtros.tipoId !== null) {
-      condicoesMovimento.push(`m.tipo_id = $${paramIndex}`);
-      condicoesTroca.push(`h.tipo_id = $${paramIndex}`);
-      params.push(filtros.tipoId);
-      paramIndex++;
-    }
+    const filtroDataSaldo = condicoesDataSaldo.length > 0 ? `WHERE ${condicoesDataSaldo.join(" AND ")}` : "";
 
     const { rows } = await pool.query(
       `
-      SELECT
-        'mov-' || m.id AS id,
-        m.criado_em AS data,
-        m.tipo_movimento AS evento,
-        m.tipo_id,
-        et.nome AS tipo_nome,
-        m.quantidade,
-        COALESCE(m.motivo, CASE WHEN m.entrega_item_id IS NOT NULL THEN 'Entrega de EPI' END) AS detalhe,
-        u.nome AS responsavel_nome,
-        emp.nome AS empresa_nome
-      FROM epi_estoque_movimentos m
-      JOIN epi_tipos et ON et.id = m.tipo_id
-      JOIN empresas emp ON emp.id = m.empresa_id
-      LEFT JOIN usuarios u ON u.id = m.criado_por
-      WHERE ${condicoesMovimento.join(" AND ")}
+      WITH mov_base AS (
+        SELECT
+          'mov-' || m.id AS id,
+          m.criado_em AS data,
+          m.id AS ordem,
+          m.tipo_movimento AS evento,
+          m.tipo_id,
+          et.nome AS tipo_nome,
+          m.quantidade,
+          COALESCE(
+            m.motivo,
+            CASE
+              WHEN m.entrega_item_id IS NOT NULL THEN 'Entrega de EPI'
+              WHEN m.tipo_movimento = 'entrada' THEN 'Entrada registrada manualmente'
+              ELSE 'Saída registrada manualmente'
+            END
+          ) AS detalhe,
+          u.nome AS responsavel_nome,
+          emp.nome AS empresa_nome
+        FROM epi_estoque_movimentos m
+        JOIN epi_tipos et ON et.id = m.tipo_id
+        JOIN empresas emp ON emp.id = m.empresa_id
+        LEFT JOIN usuarios u ON u.id = m.criado_por
+        WHERE ${condicoesMovimentoBase.join(" AND ")}
+      ),
+      mov_com_saldo AS (
+        SELECT
+          id, data, evento, tipo_id, tipo_nome, quantidade, detalhe, responsavel_nome, empresa_nome,
+          (SUM(CASE WHEN evento = 'entrada' THEN quantidade ELSE -quantidade END)
+            OVER (PARTITION BY tipo_id ORDER BY data, ordem))::int AS saldo_apos
+        FROM mov_base
+      )
+      SELECT * FROM mov_com_saldo
+      ${filtroDataSaldo}
 
       UNION ALL
 
@@ -1135,7 +1162,8 @@ export class RelatorioRepository {
         'CA ' || COALESCE(h.ca_anterior, '—') || ' → ' || COALESCE(h.ca_novo, '—')
           || ' · sobravam ' || h.estoque_no_momento || ' unidade(s) do CA anterior' AS detalhe,
         u2.nome AS responsavel_nome,
-        emp2.nome AS empresa_nome
+        emp2.nome AS empresa_nome,
+        NULL::int AS saldo_apos
       FROM epi_ca_historico h
       JOIN empresas emp2 ON emp2.id = h.empresa_id
       LEFT JOIN usuarios u2 ON u2.id = h.trocado_por
