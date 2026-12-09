@@ -59,6 +59,7 @@ const TABELAS_POR_EMPRESA = [
   "auditoria_admin",
   "auditoria_permissoes",
   "usuario_permissoes",
+  "empresa_configuracoes",
   "telemetria_alertas",
   "telemetria_alerta_estado",
   "telemetria_atual",

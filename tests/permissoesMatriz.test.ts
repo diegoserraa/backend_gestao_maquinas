@@ -281,6 +281,13 @@ const casos: Caso[] = [
   { nome: "GET preview de relatório", permissao: "relatorios.ver", preparar: async () => ({ metodo: "get", url: "/relatorios/ordens-servico/preview" }) },
   { nome: "GET exportar relatório", permissao: "relatorios.exportar", preparar: async () => ({ metodo: "get", url: "/relatorios/ordens-servico" }) },
 
+  { nome: "GET configurações", permissao: "configuracoes.ver", preparar: async () => ({ metodo: "get", url: "/configuracoes" }) },
+  {
+    nome: "PUT configuração",
+    permissao: "configuracoes.editar",
+    preparar: async () => ({ metodo: "put", url: "/configuracoes/os.exigir_qr_iniciar", corpo: { valor: "false" } }),
+  },
+
   { nome: "GET /anexos/maquina/:id", permissao: "anexos.ver", preparar: async () => ({ metodo: "get", url: `/anexos/maquina/${fx.A.maquinaId}` }) },
   { nome: "GET /anexos/os/:id", permissao: "anexos.ver", preparar: async () => ({ metodo: "get", url: `/anexos/os/${fx.A.osId}` }) },
   { nome: "POST /anexos/upload", permissao: "anexos.enviar", preparar: async () => ({ metodo: "post", url: "/anexos/upload", campos: { origem: "MAQUINA", maquina_id: String(fx.A.maquinaId) }, arquivo: true }) },

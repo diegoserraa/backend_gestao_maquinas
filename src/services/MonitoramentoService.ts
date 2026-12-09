@@ -7,6 +7,7 @@ import { MaquinaRepository } from "../repositories/MaquinaRepository";
 import { NotificacaoService } from "./NotificacaoService";
 import { PushNotificationService } from "./PushNotificationService";
 import { NotificacaoSistemaService } from "./notificacaoSistemaService";
+import { ConfiguracaoService } from "./ConfiguracaoService";
 import { broadcastEvento } from "../realtime/wsBus";
 import { logger } from "../config/logger";
 import {
@@ -29,6 +30,7 @@ export class MonitoramentoService {
 
     private repo = new MonitoramentoRepository();
     private notifRepo = new NotificacaoRepository();
+    private configuracaoService = new ConfiguracaoService();
     private osService = new OrdemServicoService(
         new OrdemServicoRepository(),
         new UsuarioRepository(),
@@ -98,6 +100,7 @@ export class MonitoramentoService {
             fora_desde: null,
             valor_pico: null,
             alerta_id: null,
+            normal_desde: null,
         });
         broadcastEvento("alerta", { acao: "resolvido", id }, empresaId);
     }
@@ -181,7 +184,8 @@ export class MonitoramentoService {
         const agora = new Date();
 
         if (instant !== "normal") {
-            // continua/entra fora do limite
+            // continua/entra fora do limite — qualquer contagem de "voltando ao normal" perde validade
+            estado.normal_desde = null;
             if (!estado.fora_desde) {
                 estado.fora_desde = agora;
                 estado.valor_pico = valor;
@@ -226,18 +230,21 @@ export class MonitoramentoService {
             if (estado.alerta_id) {
                 // alerta já confirmado: só resolve com histerese (evita ficar piscando)
                 if (valor < aten - margemSaida) {
-                    await this.repo.resolverAlerta(estado.alerta_id);
-                    broadcastEvento("alerta", { acao: "resolvido", id: estado.alerta_id }, empresaId);
-                    estado.nivel = "normal";
-                    estado.fora_desde = null;
-                    estado.valor_pico = null;
-                    estado.alerta_id = null;
+                    const autoAtivo = await this.configuracaoService.valorBooleano(empresaId, "monitoramento.auto_finalizar_ativo");
+                    if (!autoAtivo) {
+                        await this.repo.resolverAlerta(estado.alerta_id);
+                        broadcastEvento("alerta", { acao: "resolvido", id: estado.alerta_id }, empresaId);
+                        this.zerarEstadoResolvido(estado);
+                    } else {
+                        await this.avaliarResolucaoAutomatica(estado, empresaId, agora);
+                    }
                 }
             } else if (estado.fora_desde) {
                 // ainda em observação (sem alerta): a excursão quebrou -> zera o contador
                 estado.nivel = "normal";
                 estado.fora_desde = null;
                 estado.valor_pico = null;
+                estado.normal_desde = null;
                 broadcastEvento("alerta", {
                     acao: "observacao_encerrada",
                     maquina_id: maquinaId,
@@ -247,6 +254,86 @@ export class MonitoramentoService {
         }
 
         await this.repo.salvarEstado(estado);
+    }
+
+    private zerarEstadoResolvido(estado: IAlertaEstado) {
+        estado.nivel = "normal";
+        estado.fora_desde = null;
+        estado.valor_pico = null;
+        estado.alerta_id = null;
+        estado.normal_desde = null;
+    }
+
+    /** Só chega aqui com "monitoramento.auto_finalizar_ativo" ligado — conta
+     * quanto tempo a leitura já está normal (com histerese) e, batendo o
+     * mínimo configurado, resolve sozinho (ver resolverAutomaticamente). */
+    private async avaliarResolucaoAutomatica(estado: IAlertaEstado, empresaId: string, agora: Date) {
+        const alertaAtual = await this.repo.buscarAlerta(estado.alerta_id!);
+        // já identificado como intermitente nessa própria ocorrência: nunca mais fecha sozinho, só manual
+        if (alertaAtual?.intermitente) return;
+
+        if (!estado.normal_desde) {
+            estado.normal_desde = agora;
+            return;
+        }
+
+        const minutos = (await this.configuracaoService.valorInteiro(empresaId, "monitoramento.auto_finalizar_minutos")) ?? 15;
+        const minNormal = (agora.getTime() - estado.normal_desde.getTime()) / 60_000;
+        if (minNormal < minutos) return;
+
+        await this.resolverAutomaticamente(estado, empresaId);
+    }
+
+    /** Resolve o alerta sozinho — a menos que essa métrica já tenha resolvido
+     * sozinha demais vezes na janela configurada (intermitência): nesse caso
+     * trava o alerta aberto e avisa, em vez de fechar de novo sem ninguém
+     * olhar a causa raiz. Se tiver cancelado, cancela a O.S. vinculada,
+     * desde que ainda ninguém tenha começado a atendê-la. */
+    private async resolverAutomaticamente(estado: IAlertaEstado, empresaId: string) {
+        const alertaId = estado.alerta_id!;
+
+        const janelaHoras = (await this.configuracaoService.valorInteiro(empresaId, "monitoramento.intermitencia_janela_horas")) ?? 24;
+        const limiteOcorrencias = (await this.configuracaoService.valorInteiro(empresaId, "monitoramento.intermitencia_limite_ocorrencias")) ?? 3;
+        const ocorrencias = await this.repo.contarAutoResolvidos(estado.maquina_id, estado.chave, janelaHoras);
+
+        if (ocorrencias >= limiteOcorrencias) {
+            const mudou = await this.repo.marcarIntermitente(alertaId);
+            if (mudou) {
+                const nome = await this.repo.nomeMaquina(estado.maquina_id);
+                await this.notificarTexto(
+                    "Alerta intermitente — causa raiz não resolvida",
+                    `${nome}: ${estado.chave} já voltou ao normal e piorou de novo ${ocorrencias} vezes nas últimas ${janelaHoras}h. Parou de fechar sozinho — favor investigar a causa raiz.`,
+                    "MONITORAMENTO_INTERMITENTE",
+                    empresaId
+                );
+            }
+            return; // fica aberto, esperando resolução manual
+        }
+
+        const alerta = await this.repo.buscarAlerta(alertaId);
+        await this.repo.resolverAlertaAutomatico(alertaId);
+        broadcastEvento("alerta", { acao: "resolvido_automaticamente", id: alertaId }, empresaId);
+
+        if (alerta?.ordem_servico_id) {
+            await this.cancelarOSSeNaoIniciada(alerta.ordem_servico_id, empresaId).catch((e) =>
+                log.error({ err: e, ordemId: alerta.ordem_servico_id }, "falha ao cancelar O.S. automaticamente")
+            );
+        }
+
+        this.zerarEstadoResolvido(estado);
+    }
+
+    /** Só cancela a O.S. se nenhum técnico ainda começou a atendê-la — se já
+     * está EM_ANDAMENTO (ou além), o trabalho é real e humano: não apaga. */
+    private async cancelarOSSeNaoIniciada(ordemId: number, empresaId: string) {
+        const os: any = await this.osService.buscarPorId(ordemId, empresaId);
+        if (os && (os.status === "ABERTA" || os.status === "ATRIBUIDA")) {
+            await this.osService.cancelar(
+                ordemId,
+                "Encerrado automaticamente — o sensor confirmou que a máquina normalizou antes de alguém iniciar o atendimento.",
+                empresaId
+            );
+        }
     }
 
     /* ============ SEM SINAL (cron) ============ */

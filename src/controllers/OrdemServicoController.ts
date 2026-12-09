@@ -149,10 +149,13 @@ indicadoresPorMaquina = async (
 
   iniciar = async (req: Request, res: Response) => {
 
+    const { maquina_confirmada_id } = req.body;
+
     const os =
       await this.service.iniciar(
         Number(req.params.id),
-        req.empresaId!
+        req.empresaId!,
+        maquina_confirmada_id
       );
 
     return res.json(os);

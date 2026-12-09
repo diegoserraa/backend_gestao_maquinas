@@ -185,6 +185,16 @@ export const CATALOGO: ModuloDef[] = [
             { chave: "excluir", rotulo: "Excluir", descricao: "Apagar arquivos", requer: ["anexos.ver"] },
         ],
     },
+    {
+        chave: "configuracoes",
+        rotulo: "Configurações",
+        descricao: "Ajustar o comportamento do sistema pra essa empresa, por módulo",
+        acesso: "configuracoes.ver",
+        acoes: [
+            { chave: "ver", rotulo: "Ver configurações", descricao: "Ver as configurações da empresa" },
+            { chave: "editar", rotulo: "Editar configurações", descricao: "Alterar as configurações da empresa", requer: ["configuracoes.ver"] },
+        ],
+    },
 ];
 
 /* ============ derivados ============ */

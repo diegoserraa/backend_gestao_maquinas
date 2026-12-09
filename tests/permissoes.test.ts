@@ -35,6 +35,9 @@ async function ler(id: number) {
 
 beforeAll(async () => {
   fx = await criarFixture();
+  // este arquivo atribui várias O.S. ao mesmo técnico sem nunca finalizá-las —
+  // nada a ver com o limite de O.S. simultâneas, só afrouxa o padrão aqui.
+  await gestor()(request(app).put("/configuracoes/os.limite_os_por_tecnico")).send({ valor: "100" });
 });
 
 afterAll(async () => {

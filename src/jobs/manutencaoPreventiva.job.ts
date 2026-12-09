@@ -48,27 +48,20 @@ const service =
 
 log.info("job de manutenção preventiva carregado");
 
+// Cada empresa escolhe seu próprio horário (Configurações > Manutenção,
+// "os.preventiva_hora_execucao") — então o job "acorda" com frequência, e é
+// o service (executarAgendado) quem decide, por empresa, se já é a vez dela.
 cron.schedule(
-    "38 19 * * *",
+    "*/5 * * * *",
     async()=>{
 
         try{
 
-            await service.gerarOrdensPreventivas();
+            await service.executarAgendado();
 
         }catch(error){
 
-            log.error({ err: error }, "erro ao gerar preventivas");
-
-        }
-
-        try{
-
-            await service.gerarOrdensDosPlanos();
-
-        }catch(error){
-
-            log.error({ err: error }, "erro ao gerar preventivas dos planos de manutenção");
+            log.error({ err: error }, "erro na varredura agendada de preventivas");
 
         }
 

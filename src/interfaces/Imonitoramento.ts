@@ -28,6 +28,8 @@ export interface ITelemetriaAlerta {
     detalhe: string | null;
     aberto_em?: string;
     resolvido_em?: string | null;
+    fechado_automaticamente?: boolean;
+    intermitente?: boolean;
 }
 
 export interface IAlertaEstado {
@@ -37,4 +39,5 @@ export interface IAlertaEstado {
     fora_desde: Date | null;
     valor_pico: number | null;
     alerta_id: number | null;
+    normal_desde?: Date | null;
 }

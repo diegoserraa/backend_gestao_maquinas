@@ -22,6 +22,12 @@ export const osCriarSchema = z.object({
 
 // Ou um técnico da empresa, ou "execução externa" (parceiro) — nunca os dois.
 // Quem atribuiu vem do token, não do corpo.
+// máquina confirmada pela leitura do QR — só é exigido quando a empresa liga
+// "os.exigir_qr_iniciar", mas o campo em si é sempre aceito (opcional)
+export const osIniciarSchema = z.object({
+    maquina_confirmada_id: inteiroPositivoOpcional,
+});
+
 export const osAtribuirSchema = z.union([
     z.object({ externo: z.literal(true) }),
     z.object({ id_tecnico: inteiroPositivo }),

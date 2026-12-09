@@ -3,7 +3,9 @@ import request from "supertest";
 import { app } from "../src/app";
 import { TelemetriaService } from "../src/services/TelemetriaService";
 import { MonitoramentoService } from "../src/services/MonitoramentoService";
-import { ManutencaoPreventivaService } from "../src/services/ManutencaoPreventivaService";
+import { ManutencaoPreventivaService, horaAtualEm, FUSO_PREVENTIVA } from "../src/services/ManutencaoPreventivaService";
+import { SlaOrdemServicoService } from "../src/services/SlaOrdemServicoService";
+import { ConfiguracaoService } from "../src/services/ConfiguracaoService";
 import { NotificacaoSistemaService } from "../src/services/notificacaoSistemaService";
 import { NotificacaoService } from "../src/services/NotificacaoService";
 import { PushNotificationService } from "../src/services/PushNotificationService";
@@ -11,6 +13,7 @@ import { MonitoramentoRepository } from "../src/repositories/MonitoramentoReposi
 import { MaquinaRepository } from "../src/repositories/MaquinaRepository";
 import { OrdemServicoRepository } from "../src/repositories/OrdemServicoRepository";
 import { UsuarioRepository } from "../src/repositories/UsuarioRepository";
+import { EmpresaCronEstadoRepository } from "../src/repositories/EmpresaCronEstadoRepository";
 import { criarFixture, fecharPool, limparTudo, pool, Fixture } from "./helpers/fixture";
 
 /**
@@ -43,6 +46,21 @@ beforeAll(async () => {
 afterEach(() => {
   vi.restoreAllMocks();
 });
+
+// usa o service de verdade (não SQL direto) pra não deixar o cache de 30s do
+// ConfiguracaoService com um valor velho da empresa durante o teste
+async function definirConfig(empresaId: string, adminId: number, chave: string, valor: string) {
+  await new ConfiguracaoService().definir(empresaId, chave, valor, adminId);
+}
+
+// as varreduras globais (preventiva, SLA) percorrem TODAS as empresas do banco —
+// aqui elas só enxergam as de teste, senão a suíte mexeria em dados de verdade.
+function limitarEmpresasDeTeste() {
+  vi.spyOn(EmpresaCronEstadoRepository.prototype, "listarTodasEmpresaIds").mockResolvedValue([
+    fx.A.empresaId,
+    fx.B.empresaId,
+  ]);
+}
 
 afterAll(async () => {
   await limparTudo();
@@ -301,5 +319,178 @@ describe("job de manutenção preventiva (cron)", () => {
     expect(rows.length).toBe(1);
     expect(rows[0].empresa_id).toBe(fx.A.empresaId);
     expect(rows[0].status).toBe("ABERTA");
+  });
+
+  // horário por empresa (Configurações > Manutenção, "os.preventiva_hora_execucao"):
+  // o job não roda mais num horário fixo pra todo mundo — cada empresa escolhe o seu.
+  it("executarAgendado só gera a preventiva da empresa cujo horário configurado bate com a hora atual", async () => {
+    limitarEmpresasDeTeste();
+
+    const horaAtual = horaAtualEm(FUSO_PREVENTIVA);
+    const horaDiferente = (horaAtual + 2) % 24;
+    await definirConfig(fx.A.empresaId, fx.A.adminId, "os.preventiva_hora_execucao", String(horaAtual));
+    await definirConfig(fx.B.empresaId, fx.B.adminId, "os.preventiva_hora_execucao", String(horaDiferente));
+
+    const hoje = new Date().toISOString().split("T")[0];
+    const maqA = await pool.query(
+      `INSERT INTO maquinas (nome, modelo, setor_id, status, empresa_id, proxima_manutencao)
+       VALUES ($1,'Modelo',$2,'ativa',$3,$4) RETURNING id`,
+      [`${fx.A.marcador}_maquina_agendada`, fx.A.setorId, fx.A.empresaId, hoje]
+    );
+    const maqB = await pool.query(
+      `INSERT INTO maquinas (nome, modelo, setor_id, status, empresa_id, proxima_manutencao)
+       VALUES ($1,'Modelo',$2,'ativa',$3,$4) RETURNING id`,
+      [`${fx.B.marcador}_maquina_agendada`, fx.B.setorId, fx.B.empresaId, hoje]
+    );
+
+    await servico().executarAgendado();
+
+    const osA = await pool.query(
+      `SELECT id FROM ordens_servico WHERE maquina_id = $1 AND tipo_manutencao = 'PREVENTIVA'`,
+      [maqA.rows[0].id]
+    );
+    expect(osA.rows.length).toBe(1);
+
+    const osB = await pool.query(
+      `SELECT id FROM ordens_servico WHERE maquina_id = $1 AND tipo_manutencao = 'PREVENTIVA'`,
+      [maqB.rows[0].id]
+    );
+    expect(osB.rows.length).toBe(0);
+  });
+
+  it("executarAgendado não roda de novo pra quem já rodou hoje, mesmo chamando de novo na mesma hora", async () => {
+    limitarEmpresasDeTeste();
+
+    const horaAtual = horaAtualEm(FUSO_PREVENTIVA);
+    await definirConfig(fx.A.empresaId, fx.A.adminId, "os.preventiva_hora_execucao", String(horaAtual));
+    await definirConfig(fx.B.empresaId, fx.B.adminId, "os.preventiva_hora_execucao", String(horaAtual));
+    // o teste anterior pode já ter marcado a empresa A como "rodou hoje" —
+    // garante estado limpo pra essa verificação de idempotência.
+    await pool.query(`DELETE FROM empresa_cron_estado WHERE empresa_id = $1 AND job = 'preventiva'`, [
+      fx.A.empresaId,
+    ]);
+
+    const hoje = new Date().toISOString().split("T")[0];
+    const maq = await pool.query(
+      `INSERT INTO maquinas (nome, modelo, setor_id, status, empresa_id, proxima_manutencao)
+       VALUES ($1,'Modelo',$2,'ativa',$3,$4) RETURNING id`,
+      [`${fx.A.marcador}_maquina_idempotente`, fx.A.setorId, fx.A.empresaId, hoje]
+    );
+
+    await servico().executarAgendado();
+    // cancela a O.S. criada pra provar que a segunda chamada não cria outra —
+    // se "já rodou hoje" não travasse, a segunda rodada criaria uma nova
+    await pool.query(`UPDATE ordens_servico SET status = 'CANCELADA' WHERE maquina_id = $1`, [maq.rows[0].id]);
+
+    await servico().executarAgendado();
+
+    const { rows } = await pool.query(
+      `SELECT COUNT(*)::int n FROM ordens_servico WHERE maquina_id = $1 AND tipo_manutencao = 'PREVENTIVA'`,
+      [maq.rows[0].id]
+    );
+    expect(rows[0].n).toBe(1);
+  });
+});
+
+describe("SLA de atendimento (cron)", () => {
+  function servicoSla() {
+    return new SlaOrdemServicoService(
+      new OrdemServicoRepository(),
+      new UsuarioRepository(),
+      new NotificacaoSistemaService(new NotificacaoService(), new PushNotificationService())
+    );
+  }
+
+  async function novaOsAberta(lado: typeof fx.A, prioridade: string, horasAtras: number) {
+    const { rows } = await pool.query(
+      `INSERT INTO ordens_servico (maquina_id, descricao, status, tipo_manutencao, prioridade, data_abertura, id_solicitante, empresa_id)
+       VALUES ($1,$2,'ABERTA','CORRETIVA',$3, NOW() - make_interval(hours => $4::int), $5, $6)
+       RETURNING id`,
+      [lado.maquinaId, `${lado.marcador}_os_sla`, prioridade, horasAtras, lado.adminId, lado.empresaId]
+    );
+    return rows[0].id as number;
+  }
+
+  it("O.S. CRÍTICA que estourou o prazo avisa o gestor, e não de novo na próxima passada", async () => {
+    limitarEmpresasDeTeste();
+    await definirConfig(fx.A.empresaId, fx.A.adminId, "os.sla_horas_critica", "1");
+    // nunca rodou antes pra essa empresa — garante que não é bloqueado pelo intervalo
+    await pool.query(`DELETE FROM empresa_cron_estado WHERE empresa_id = $1 AND job = 'sla_os'`, [fx.A.empresaId]);
+
+    const osId = await novaOsAberta(fx.A, "CRITICA", 2);
+
+    await servicoSla().executarAgendado();
+
+    const os = await pool.query(`SELECT sla_notificado_em FROM ordens_servico WHERE id = $1`, [osId]);
+    expect(os.rows[0].sla_notificado_em).not.toBeNull();
+
+    const notifs = await pool.query(
+      `SELECT usuario_id FROM notificacoes WHERE tipo = 'OS_SLA_VENCIDO' AND url = $1`,
+      [`/ordens-servico/${osId}`]
+    );
+    expect(notifs.rows.length).toBeGreaterThanOrEqual(1);
+    expect(notifs.rows.every((n) => n.usuario_id === fx.A.gestorId)).toBe(true);
+
+    // libera o intervalo de verificação pra provar que o bloqueio é o flag da
+    // O.S. (sla_notificado_em), não só a espera entre checagens
+    await pool.query(
+      `UPDATE empresa_cron_estado SET ultima_execucao = NOW() - interval '1 day' WHERE empresa_id = $1 AND job = 'sla_os'`,
+      [fx.A.empresaId]
+    );
+    await servicoSla().executarAgendado();
+
+    const notifsDepois = await pool.query(
+      `SELECT COUNT(*)::int n FROM notificacoes WHERE tipo = 'OS_SLA_VENCIDO' AND url = $1`,
+      [`/ordens-servico/${osId}`]
+    );
+    expect(notifsDepois.rows[0].n).toBe(notifs.rows.length);
+  });
+
+  it("não verifica de novo antes do intervalo configurado passar", async () => {
+    limitarEmpresasDeTeste();
+    await definirConfig(fx.A.empresaId, fx.A.adminId, "os.sla_intervalo_verificacao_minutos", "60");
+    await pool.query(
+      `INSERT INTO empresa_cron_estado (empresa_id, job, ultima_execucao) VALUES ($1,'sla_os', NOW())
+       ON CONFLICT (empresa_id, job) DO UPDATE SET ultima_execucao = NOW()`,
+      [fx.A.empresaId]
+    );
+
+    const osId = await novaOsAberta(fx.A, "CRITICA", 5);
+
+    await servicoSla().executarAgendado();
+
+    const os = await pool.query(`SELECT sla_notificado_em FROM ordens_servico WHERE id = $1`, [osId]);
+    expect(os.rows[0].sla_notificado_em).toBeNull();
+  });
+
+  it("O.S. dentro do prazo não é avisada", async () => {
+    limitarEmpresasDeTeste();
+    await definirConfig(fx.A.empresaId, fx.A.adminId, "os.sla_horas_baixa", "72");
+    await pool.query(`DELETE FROM empresa_cron_estado WHERE empresa_id = $1 AND job = 'sla_os'`, [fx.A.empresaId]);
+
+    const osId = await novaOsAberta(fx.A, "BAIXA", 1);
+
+    await servicoSla().executarAgendado();
+
+    const os = await pool.query(`SELECT sla_notificado_em FROM ordens_servico WHERE id = $1`, [osId]);
+    expect(os.rows[0].sla_notificado_em).toBeNull();
+  });
+
+  it("SLA vencido da empresa A não gera aviso pra ninguém da empresa B", async () => {
+    limitarEmpresasDeTeste();
+    await definirConfig(fx.A.empresaId, fx.A.adminId, "os.sla_horas_critica", "1");
+    await pool.query(`DELETE FROM empresa_cron_estado WHERE empresa_id = ANY($1::uuid[]) AND job = 'sla_os'`, [
+      [fx.A.empresaId, fx.B.empresaId],
+    ]);
+
+    await novaOsAberta(fx.A, "CRITICA", 2);
+
+    await servicoSla().executarAgendado();
+
+    const vazou = await pool.query(
+      `SELECT COUNT(*)::int n FROM notificacoes WHERE tipo = 'OS_SLA_VENCIDO' AND empresa_id = $1`,
+      [fx.B.empresaId]
+    );
+    expect(vazou.rows[0].n).toBe(0);
   });
 });

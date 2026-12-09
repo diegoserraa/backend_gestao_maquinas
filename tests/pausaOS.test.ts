@@ -44,6 +44,10 @@ async function envelhecerPausa(osId: number, segundos: number) {
 
 beforeAll(async () => {
   fx = await criarFixture();
+  // este arquivo empilha muitas O.S. em andamento no mesmo técnico (pra testar
+  // pausa/retomada em vários estados) sem nunca finalizá-las — nada a ver com
+  // o limite de O.S. simultâneas, então afrouxa o padrão só aqui pra não interferir.
+  await comoGestorA(request(app).put("/configuracoes/os.limite_os_por_tecnico")).send({ valor: "100" });
 });
 
 afterAll(async () => {

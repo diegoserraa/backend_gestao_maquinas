@@ -67,6 +67,7 @@ export class MonitoramentoRepository {
             fora_desde: r.fora_desde,
             valor_pico: r.valor_pico === null ? null : Number(r.valor_pico),
             alerta_id: r.alerta_id === null ? null : Number(r.alerta_id),
+            normal_desde: r.normal_desde,
         };
     }
 
@@ -76,16 +77,17 @@ export class MonitoramentoRepository {
         await pool.query(
             `
             INSERT INTO telemetria_alerta_estado
-                (maquina_id, chave, nivel, fora_desde, valor_pico, alerta_id, atualizado_em, empresa_id)
-            VALUES ($1,$2,$3,$4,$5,$6, now(), (SELECT empresa_id FROM maquinas WHERE id = $1))
+                (maquina_id, chave, nivel, fora_desde, valor_pico, alerta_id, normal_desde, atualizado_em, empresa_id)
+            VALUES ($1,$2,$3,$4,$5,$6,$7, now(), (SELECT empresa_id FROM maquinas WHERE id = $1))
             ON CONFLICT (maquina_id, chave) DO UPDATE SET
                 nivel = EXCLUDED.nivel,
                 fora_desde = EXCLUDED.fora_desde,
                 valor_pico = EXCLUDED.valor_pico,
                 alerta_id = EXCLUDED.alerta_id,
+                normal_desde = EXCLUDED.normal_desde,
                 atualizado_em = now()
             `,
-            [e.maquina_id, e.chave, e.nivel, e.fora_desde, e.valor_pico, e.alerta_id]
+            [e.maquina_id, e.chave, e.nivel, e.fora_desde, e.valor_pico, e.alerta_id, e.normal_desde ?? null]
         );
     }
 
@@ -136,6 +138,40 @@ export class MonitoramentoRepository {
              WHERE id = $1 AND resolvido_em IS NULL`,
             [id]
         );
+    }
+
+    /** Igual a resolverAlerta, mas marca que foi o próprio sistema que
+     * resolveu (sensor confirmou normalidade), não um humano — usado pra
+     * contar intermitência em contarAutoResolvidos. */
+    async resolverAlertaAutomatico(id: number): Promise<void> {
+        await pool.query(
+            `UPDATE telemetria_alertas
+             SET resolvido_em = now(),
+                 status = CASE WHEN status = 'aberto' THEN 'resolvido' ELSE status END,
+                 fechado_automaticamente = true
+             WHERE id = $1 AND resolvido_em IS NULL`,
+            [id]
+        );
+    }
+
+    /** true só na transição false -> true (deixa quem chamou saber se deve notificar). */
+    async marcarIntermitente(id: number): Promise<boolean> {
+        const { rowCount } = await pool.query(
+            `UPDATE telemetria_alertas SET intermitente = true WHERE id = $1 AND intermitente = false`,
+            [id]
+        );
+        return (rowCount ?? 0) > 0;
+    }
+
+    /** Quantas vezes essa métrica, nessa máquina, já resolveu sozinha dentro da janela — detecta intermitência. */
+    async contarAutoResolvidos(maquinaId: number, chave: string, horas: number): Promise<number> {
+        const { rows } = await pool.query(
+            `SELECT count(*)::int AS n FROM telemetria_alertas
+             WHERE maquina_id = $1 AND chave = $2 AND fechado_automaticamente = true
+               AND resolvido_em >= now() - ($3 || ' hours')::interval`,
+            [maquinaId, chave, horas]
+        );
+        return rows[0].n;
     }
 
     async vincularOrdemServico(id: number, ordemId: number): Promise<void> {
@@ -312,5 +348,7 @@ export class MonitoramentoRepository {
         detalhe: r.detalhe,
         aberto_em: r.aberto_em,
         resolvido_em: r.resolvido_em,
+        fechado_automaticamente: r.fechado_automaticamente,
+        intermitente: r.intermitente,
     });
 }

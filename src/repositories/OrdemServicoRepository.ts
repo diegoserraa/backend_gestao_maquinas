@@ -212,6 +212,62 @@ export class OrdemServicoRepository {
 
 }
 
+  /** Quantas O.S. um técnico tem "na mão" agora — tudo que não acabou
+   * (finalizada/cancelada), independente de quem atribuiu. Usada pelo limite
+   * de O.S. simultâneas por técnico. */
+  async contarAtivasDoTecnico(tecnicoId: number, empresaId: string): Promise<number> {
+    const { rows } = await pool.query(
+      `SELECT COUNT(*)::int AS n FROM ordens_servico
+       WHERE id_tecnico = $1 AND empresa_id = $2 AND status NOT IN ('FINALIZADA', 'CANCELADA')`,
+      [tecnicoId, empresaId]
+    );
+    return rows[0].n;
+  }
+
+  /** Prioridades das O.S. ainda abertas (sem técnico) na empresa, exceto a
+   * própria O.S. que está sendo assumida — usada pra checar se existe algo
+   * de prioridade mais alta esperando na fila. */
+  async prioridadesAbertas(empresaId: string, excluirId: number): Promise<string[]> {
+    const { rows } = await pool.query(
+      `SELECT DISTINCT prioridade FROM ordens_servico
+       WHERE empresa_id = $1 AND status = 'ABERTA' AND id <> $2 AND prioridade IS NOT NULL`,
+      [empresaId, excluirId]
+    );
+    return rows.map((r) => r.prioridade);
+  }
+
+  /** O.S. que estouraram o prazo (SLA) configurado pra prioridade delas sem
+   * nunca ter sido iniciadas, e que ainda não geraram aviso — o cron de SLA
+   * (job-sla-os) usa isso pra decidir quem notificar. */
+  async buscarSlaVencidas(
+    empresaId: string,
+    horasPorPrioridade: { CRITICA: number; ALTA: number; MEDIA: number; BAIXA: number }
+  ): Promise<IOrdemServico[]> {
+    const { rows } = await pool.query(
+      `
+      SELECT * FROM ordens_servico
+      WHERE empresa_id = $1
+        AND status IN ('ABERTA', 'ATRIBUIDA')
+        AND sla_notificado_em IS NULL
+        AND (
+          (prioridade = 'CRITICA' AND data_abertura <= NOW() - make_interval(hours => $2::int)) OR
+          (prioridade = 'ALTA'    AND data_abertura <= NOW() - make_interval(hours => $3::int)) OR
+          (prioridade = 'MEDIA'   AND data_abertura <= NOW() - make_interval(hours => $4::int)) OR
+          (prioridade = 'BAIXA'   AND data_abertura <= NOW() - make_interval(hours => $5::int))
+        )
+      `,
+      [empresaId, horasPorPrioridade.CRITICA, horasPorPrioridade.ALTA, horasPorPrioridade.MEDIA, horasPorPrioridade.BAIXA]
+    );
+    return rows;
+  }
+
+  async marcarSlaNotificado(id: number, empresaId: string): Promise<void> {
+    await pool.query(`UPDATE ordens_servico SET sla_notificado_em = NOW() WHERE id = $1 AND empresa_id = $2`, [
+      id,
+      empresaId,
+    ]);
+  }
+
   /** Mesma ideia de existePreventivaPendente, mas por PLANO específico — uma
    * máquina pode ter vários planos, cada um com sua própria O.S. em aberto
    * ao mesmo tempo; isso não pode bloquear um plano por causa de outro. */

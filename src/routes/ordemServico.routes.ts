@@ -2,7 +2,7 @@ import { NextFunction, Request, Response, Router } from "express";
 import { validarBody, protegerParamsNumericos } from "../middlewares/validate";
 import { acaoEmOS, escopoOS, exigir, exigirVerOS, permissaoAtribuir } from "../middlewares/permissao";
 import { OrdemServicoRepository } from "../repositories/OrdemServicoRepository";
-import { osCriarSchema, osAtribuirSchema, osFinalizarSchema, osCancelarSchema, osPausarSchema } from "../schemas/ordemServico";
+import { osCriarSchema, osAtribuirSchema, osFinalizarSchema, osCancelarSchema, osPausarSchema, osIniciarSchema } from "../schemas/ordemServico";
 import { OrdemServicoController } from "../controllers/OrdemServicoController";
 
 const ordemServicoRoutes = Router();
@@ -33,7 +33,7 @@ ordemServicoRoutes.get("/maquina/:maquinaId/indicadores", exigir("maquinas.ver")
 ordemServicoRoutes.patch("/:id/atribuir", validarBody(osAtribuirSchema), permissaoAtribuir, controller.atribuir);
 
 // Iniciar / finalizar: na O.S. em que é o responsável, ou em qualquer uma com "agir em O.S. de outros"
-ordemServicoRoutes.patch("/:id/iniciar", acaoEmOS("os.iniciar"), controller.iniciar);
+ordemServicoRoutes.patch("/:id/iniciar", acaoEmOS("os.iniciar"), validarBody(osIniciarSchema), controller.iniciar);
 // Pausar (com o motivo) e retomar: mesma permissão e mesma regra de "quem pode agir nesta O.S."
 ordemServicoRoutes.patch("/:id/pausar", acaoEmOS("os.pausar"), validarBody(osPausarSchema), controller.pausar);
 ordemServicoRoutes.patch("/:id/retomar", acaoEmOS("os.pausar"), controller.retomar);

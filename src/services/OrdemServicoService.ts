@@ -5,8 +5,11 @@ import { IOrdemServico } from "../interfaces/IordemServico";
 import { MaquinaRepository } from "../repositories/MaquinaRepository";
 import { ParceiroRepository } from "../repositories/ParceiroRepository";
 import { PlanoManutencaoRepository } from "../repositories/PlanoManutencaoRepository";
+import { ConfiguracaoService } from "./ConfiguracaoService";
+import { ORDEM_PRIORIDADE } from "../configuracoes/catalogo";
 import { Pagina } from "../utils/paginacao";
 import { logger } from "../config/logger";
+import { invalido } from "../utils/erros";
 
 const log = logger.child({ modulo: "ordem-servico" });
 
@@ -21,6 +24,7 @@ export class OrdemServicoService {
 
   private parceiroRepository = new ParceiroRepository();
   private planoManutencaoRepository = new PlanoManutencaoRepository();
+  private configuracaoService = new ConfiguracaoService();
 
  constructor(
   private repo: OrdemServicoRepository,
@@ -86,13 +90,17 @@ async criar(dados:IOrdemServico, empresaId: string) {
   await this.validarUsuario(dados.id_solicitante, empresaId);
   if (dados.id_tecnico != null) await this.validarTecnico(dados.id_tecnico, empresaId);
 
+  const prioridadePadrao = await this.configuracaoService.valorTexto(empresaId, "os.prioridade_padrao");
+
   const ordem =
     await this.repo.criar({
       ...dados,
       status:"ABERTA",
       data_abertura: new Date().toISOString(),
       tipo_manutencao:
-        dados.tipo_manutencao ?? "CORRETIVA"
+        dados.tipo_manutencao ?? "CORRETIVA",
+      prioridade:
+        dados.prioridade ?? prioridadePadrao ?? undefined
     }, empresaId);
 
   log.info({ osId: ordem.id, maquinaId: ordem.maquina_id, empresaId }, "O.S. criada");
@@ -175,6 +183,37 @@ async criar(dados:IOrdemServico, empresaId: string) {
       "ATRIBUIDA"
     );
 
+    // As duas travas abaixo só valem quando o técnico se atribui a si mesmo
+    // ("assumir") — o gestor atribuindo manualmente pra alguém sempre passa
+    // reto, porque ele tem o contexto que o sistema não tem.
+    if (id_tecnico === id_atribuido_por) {
+
+      const limite = await this.configuracaoService.valorInteiro(empresaId, "os.limite_os_por_tecnico");
+      if (limite != null) {
+        const ativas = await this.repo.contarAtivasDoTecnico(id_tecnico, empresaId);
+        if (ativas >= limite) {
+          throw invalido(`Você já tem ${ativas} O.S. em aberto — o limite da empresa é ${limite}. Finalize ou cancele alguma antes de assumir outra.`);
+        }
+      }
+
+      const exigirOrdem = await this.configuracaoService.valorBooleano(empresaId, "os.exigir_ordem_prioridade");
+      if (exigirOrdem) {
+        // ordem configurável pela empresa — índice menor = atendida antes.
+        const ordemTexto = await this.configuracaoService.valorTexto(empresaId, "os.ordem_prioridade");
+        const ordem = (ordemTexto ?? ORDEM_PRIORIDADE.join(",")).split(",");
+
+        const prioridadesAbertas = await this.repo.prioridadesAbertas(empresaId, id);
+        const rankAtual = ordem.indexOf(os.prioridade as string);
+        const existeMaisAlta = prioridadesAbertas.some((p) => {
+          const rank = ordem.indexOf(p);
+          return rank !== -1 && rank < rankAtual;
+        });
+        if (existeMaisAlta) {
+          throw invalido("Existe uma O.S. de prioridade mais alta em aberto — fale com o gestor pra revisar as prioridades.");
+        }
+      }
+
+    }
 
     const atualizada =
       await this.repo.patch(id,{
@@ -245,7 +284,7 @@ async criar(dados:IOrdemServico, empresaId: string) {
 
 
   // Técnico inicia atendimento
-  async iniciar(id:number, empresaId: string){
+  async iniciar(id:number, empresaId: string, maquinaConfirmadaId?: number){
 
     const os = await this.buscarOuFalhar(id, empresaId);
 
@@ -254,6 +293,14 @@ async criar(dados:IOrdemServico, empresaId: string) {
       "EM_ANDAMENTO"
     );
 
+    // Proximidade comprovada pelo próprio ato de escanear o QR físico colado
+    // na máquina, na hora — não um scan de minutos atrás guardado em algum
+    // lugar. Por isso a validação é "bateu com a máquina da O.S.?", não
+    // "quando foi o último scan?".
+    const exigirQr = await this.configuracaoService.valorBooleano(empresaId, "os.exigir_qr_iniciar");
+    if (exigirQr && maquinaConfirmadaId !== os.maquina_id) {
+      throw invalido("Escaneie o QR da máquina certa pra iniciar o atendimento");
+    }
 
     return this.repo.patch(id,{
       status:"EM_ANDAMENTO",
@@ -289,12 +336,17 @@ async finalizar(
 
   // O.S. nascida de item reprovado na Inspeção: só finaliza com foto
   // comprovando a correção — fecha o ciclo "não conforme (com foto) →
-  // corrigido (com foto)" que aparece pro técnico de segurança fiscalizar
-  if (os.veio_de_inspecao) {
+  // corrigido (com foto)" que aparece pro técnico de segurança fiscalizar.
+  // Empresas que querem essa exigência pra TODA O.S. (não só as de
+  // inspeção) ligam "os.exigir_foto_finalizar" nas configurações.
+  const exigirFotoSempre = await this.configuracaoService.valorBooleano(empresaId, "os.exigir_foto_finalizar");
+  if (os.veio_de_inspecao || exigirFotoSempre) {
     const temFoto = await this.repo.temAnexoFechamento(id);
     if (!temFoto) {
       throw new Error(
-        "Essa O.S. veio de uma inspeção reprovada — anexe uma foto comprovando a correção antes de finalizar"
+        os.veio_de_inspecao
+          ? "Essa O.S. veio de uma inspeção reprovada — anexe uma foto comprovando a correção antes de finalizar"
+          : "Anexe uma foto antes de finalizar"
       );
     }
   }

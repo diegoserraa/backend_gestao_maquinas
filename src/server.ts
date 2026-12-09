@@ -7,6 +7,7 @@ import { app } from "./app";
 import { testConnection } from "./database/testConnection";
 import { logger } from "./config/logger";
 import "./jobs/manutencaoPreventiva.job";
+import "./jobs/slaOrdemServico.job";
 import "./jobs/alertasMonitoramento.job";
 import "./jobs/retencaoTelemetria.job";
 import "./jobs/inspecaoVencendo.job";
