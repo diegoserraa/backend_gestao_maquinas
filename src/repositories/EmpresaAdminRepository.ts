@@ -1,5 +1,6 @@
 import { PoolClient } from "pg";
 import { pool } from "../database/connection";
+import { EmpresaModuloRepository } from "./EmpresaModuloRepository";
 
 /**
  * Consultas do painel do administrador (dono do sistema): identificação e cobrança das empresas.
@@ -19,6 +20,8 @@ export interface DadosDaEmpresa {
     plano?: string;
     inicio_contrato?: string;
     observacoes?: string;
+    modulos?: string[];
+    valor_mensal?: number;
 }
 
 export interface EmpresaResumo {
@@ -28,6 +31,7 @@ export interface EmpresaResumo {
     cnpj: string | null;
     sem_cnpj: boolean;
     plano: string | null;
+    valor_mensal: number | null;
     ativo: boolean;
     criado_em: Date;
     inicio_contrato: string | null;
@@ -50,7 +54,7 @@ export interface GestorDaEmpresa {
 }
 
 const COLUNAS = `
-    e.id, e.nome, e.razao_social, e.cnpj, e.sem_cnpj, e.plano, e.ativo, e.criado_em,
+    e.id, e.nome, e.razao_social, e.cnpj, e.sem_cnpj, e.plano, e.valor_mensal, e.ativo, e.criado_em,
     to_char(e.inicio_contrato, 'YYYY-MM-DD') AS inicio_contrato,
     e.telefone, e.email_cobranca, e.cidade, e.uf, e.inativada_em, e.motivo_inativacao,
     (SELECT MAX(u.ultimo_acesso) FROM usuarios u WHERE u.empresa_id = e.id) AS ultimo_acesso
@@ -82,14 +86,18 @@ async function transacao<T>(fn: (cliente: PoolClient) => Promise<T>): Promise<T>
 
 export class EmpresaAdminRepository {
 
+    private moduloRepo = new EmpresaModuloRepository();
+
     async listar(): Promise<EmpresaResumo[]> {
         const { rows } = await pool.query(`SELECT ${COLUNAS} FROM empresas e ORDER BY e.criado_em DESC, e.nome`);
         return rows;
     }
 
-    async buscar(id: string): Promise<(EmpresaResumo & { observacoes: string | null }) | null> {
+    async buscar(id: string): Promise<(EmpresaResumo & { observacoes: string | null; modulos: string[] }) | null> {
         const { rows } = await pool.query(`SELECT ${COLUNAS}, e.observacoes FROM empresas e WHERE e.id = $1`, [id]);
-        return rows[0] ?? null;
+        if (!rows[0]) return null;
+
+        return { ...rows[0], modulos: await this.moduloRepo.listar(id) };
     }
 
     /** Só quem administra a empresa (gestores): para saber com quem falar. */
@@ -128,8 +136,8 @@ export class EmpresaAdminRepository {
     ) {
         return transacao(async (cliente) => {
             const emp = await cliente.query(
-                `INSERT INTO empresas (nome, razao_social, cnpj, sem_cnpj, telefone, email_cobranca, cidade, uf, plano, inicio_contrato, observacoes, criada_por)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+                `INSERT INTO empresas (nome, razao_social, cnpj, sem_cnpj, telefone, email_cobranca, cidade, uf, plano, valor_mensal, inicio_contrato, observacoes, criada_por)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
                  RETURNING id, nome, ativo, criado_em`,
                 [
                     dados.nome,
@@ -141,6 +149,7 @@ export class EmpresaAdminRepository {
                     dados.cidade ?? null,
                     dados.uf ?? null,
                     dados.plano ?? null,
+                    dados.valor_mensal ?? null,
                     dados.inicio_contrato ?? null,
                     dados.observacoes ?? null,
                     adminId,
@@ -155,6 +164,8 @@ export class EmpresaAdminRepository {
                 [gestor.nome, gestor.email, gestor.senhaHash, empresa.id, gestor.telefone ?? null]
             );
 
+            await this.moduloRepo.definir(empresa.id, dados.modulos ?? [], adminId, cliente);
+
             await auditar(cliente, adminId, "criar_empresa", empresa.id, { nome: dados.nome, cnpj: dados.cnpj ?? null, plano: dados.plano ?? null });
 
             return { empresa, gestor: usu.rows[0] };
@@ -166,7 +177,7 @@ export class EmpresaAdminRepository {
             await cliente.query(
                 `UPDATE empresas
                     SET nome = $2, razao_social = $3, cnpj = $4, sem_cnpj = $5, telefone = $6, email_cobranca = $7,
-                        cidade = $8, uf = $9, plano = $10, inicio_contrato = $11, observacoes = $12
+                        cidade = $8, uf = $9, plano = $10, valor_mensal = $11, inicio_contrato = $12, observacoes = $13
                   WHERE id = $1`,
                 [
                     id,
@@ -179,10 +190,15 @@ export class EmpresaAdminRepository {
                     dados.cidade ?? null,
                     dados.uf ?? null,
                     dados.plano ?? null,
+                    dados.valor_mensal ?? null,
                     dados.inicio_contrato ?? null,
                     dados.observacoes ?? null,
                 ]
             );
+
+            if (dados.modulos !== undefined) {
+                await this.moduloRepo.definir(id, dados.modulos, adminId, cliente);
+            }
 
             await auditar(cliente, adminId, "editar_empresa", id, { nome: dados.nome, cnpj: dados.cnpj ?? null, plano: dados.plano ?? null });
         });

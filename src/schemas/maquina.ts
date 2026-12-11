@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { inteiroOpcional, inteiroPositivo, semValor, textoOpcional } from "./comum";
+import { inteiroOpcional, inteiroPositivo, inteiroPositivoOpcional, semValor, textoOpcional } from "./comum";
 
 // vem de multipart (upload da imagem), então tudo chega como texto
 export const maquinaSchema = z.object({
@@ -16,13 +16,25 @@ export const maquinaSchema = z.object({
     ),
 });
 
-/** "Vincular máquina do cliente" — cadastro enxuto pro módulo de
- * Monitoramento vendido à parte (ver MaquinaService.criarVinculoExterno).
- * JSON puro (sem upload), por isso bem mais curto que maquinaSchema. */
-export const vinculoExternoSchema = z.object({
-    nome: z.string().trim().min(1).max(150),
-    setor_id: inteiroPositivo,
-    referencia_externa: textoOpcional(150),
-    sistema_origem: textoOpcional(100),
-    observacao: textoOpcional(500),
-});
+/** "Vincular máquina do cliente" — cadastro enxuto pra quem contratou
+ * Monitoramento e/ou Inspeção avulso (sem Manutenção) e já gerencia o
+ * próprio parque em outro sistema (ver MaquinaService.criarVinculoExterno).
+ * JSON puro (sem upload), por isso bem mais curto que maquinaSchema.
+ * "modulo" decide o que a máquina nasce fazendo: monitorada (padrão,
+ * compatível com o comportamento anterior) ou com Inspeção já ativa — nesse
+ * caso exige modelo de checklist, igual `inspecaoAtivarSchema`. */
+export const vinculoExternoSchema = z
+    .object({
+        nome: z.string().trim().min(1).max(150),
+        setor_id: inteiroPositivo,
+        referencia_externa: textoOpcional(150),
+        sistema_origem: textoOpcional(100),
+        observacao: textoOpcional(500),
+        modulo: z.enum(["monitoramento", "inspecao"]).optional().default("monitoramento"),
+        inspecao_modelo_id: inteiroPositivoOpcional,
+        inspecao_intervalo_dias: inteiroOpcional(1, 3650),
+    })
+    .refine((d) => d.modulo !== "inspecao" || !!d.inspecao_modelo_id, {
+        message: "Escolha um modelo de checklist",
+        path: ["inspecao_modelo_id"],
+    });

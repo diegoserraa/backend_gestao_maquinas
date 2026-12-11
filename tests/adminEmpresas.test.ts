@@ -43,7 +43,7 @@ const corpoValido = (extra: Record<string, unknown> = {}, gestorExtra: Record<st
   email_cobranca: `cobranca_${sufixo()}@vitest.local`,
   cidade: "São Paulo",
   uf: "sp",
-  plano: "BASICO",
+  plano: "STARTER",
   inicio_contrato: "2026-03-01",
   observacoes: "Piloto com desconto",
   gestor: { nome: "Gestora Nova", email: `${PREFIXO.toLowerCase()}gestor_${sufixo()}@vitest.local`, telefone: "11987654321", ...gestorExtra },
@@ -237,7 +237,7 @@ describe("cadastrar empresa (identificação e cobrança + primeiro gestor)", ()
     expect(e.razao_social).toBe("Painel Indústria LTDA");
     expect(e.telefone).toBe("11912345678");
     expect(e.uf).toBe("SP"); // maiúscula
-    expect(e.plano).toBe("BASICO");
+    expect(e.plano).toBe("STARTER");
     expect(e.inicio).toBe("2026-03-01");
     expect(e.sem_cnpj).toBe(false);
     expect(e.criada_por).toBe(fx.A.adminId);
@@ -395,7 +395,7 @@ describe("editar os dados de uma empresa", () => {
 
   it("regrava a mesma empresa com o próprio CNPJ e o próprio nome (não conflita consigo mesma)", async () => {
     const atual = (await comoAdmin(request(app).get(`/admin/empresas/${empresaId}`))).body.empresa;
-    const res = await comoAdmin(request(app).patch(`/admin/empresas/${empresaId}`)).send({ nome: atual.nome, cnpj: atual.cnpj, plano: "BASICO" });
+    const res = await comoAdmin(request(app).patch(`/admin/empresas/${empresaId}`)).send({ nome: atual.nome, cnpj: atual.cnpj, plano: "STARTER" });
     expect(res.status).toBe(200);
   });
 
@@ -444,7 +444,7 @@ describe("editar os dados de uma empresa", () => {
     expect(detalhe.body.empresa.plano).toBeNull();
     expect(detalhe.body.gestores).toEqual([]);
 
-    const completa = await comoAdmin(request(app).patch(`/admin/empresas/${id}`)).send({ nome: detalhe.body.empresa.nome, cnpj: cnpjAleatorio(), plano: "BASICO" });
+    const completa = await comoAdmin(request(app).patch(`/admin/empresas/${id}`)).send({ nome: detalhe.body.empresa.nome, cnpj: cnpjAleatorio(), plano: "STARTER" });
     expect(completa.status).toBe(200);
   });
 });

@@ -1,13 +1,15 @@
 import { z } from "zod";
 import { cnpjValido, somenteDigitos } from "../utils/cnpj";
 import { semValor } from "./comum";
+import { MODULOS_OPCIONAIS } from "../modulos/catalogo";
 
 /**
  * Painel do administrador: cadastro e edição de empresa (dados de identificação e de cobrança) e do
  * primeiro gestor. Nada de dados operacionais aqui.
  */
 
-export const PLANOS = ["BASICO", "PROFISSIONAL", "EMPRESARIAL"] as const;
+// Faixas por licença (quem executa manutenção — gestor e quem só abre solicitação não contam)
+export const PLANOS = ["STARTER", "EQUIPE", "PROFISSIONAL", "CORPORATIVO"] as const;
 
 const UFS = [
     "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA",
@@ -56,6 +58,8 @@ const camposDaEmpresa = {
     plano: z.preprocess(semValor, z.enum(PLANOS).optional()),
     inicio_contrato: dataISO,
     observacoes: texto(1000),
+    modulos: z.array(z.enum(MODULOS_OPCIONAIS)).optional().default([]),
+    valor_mensal: z.preprocess(semValor, z.number().nonnegative().max(999_999).optional()),
 };
 
 /** CNPJ válido e obrigatório — ou marcado "sem CNPJ" com uma observação dizendo por quê. */

@@ -96,6 +96,9 @@ export class EmpresaAdminService {
             throw erroDeUnicidade(erro) ?? erro;
         }
 
+        // módulo pode ter mudado: vale na próxima requisição de qualquer pessoa da empresa, sem esperar o TTL
+        permissaoService.invalidarEmpresa(id);
+
         log.info({ empresaId: id, por: adminId }, "dados da empresa alterados pelo painel");
 
         return this.detalhar(id);

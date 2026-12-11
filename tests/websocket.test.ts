@@ -15,6 +15,12 @@ let porta: number;
 
 beforeAll(async () => {
   fx = await criarFixture();
+  // o fixture não liga monitoramento_ativo (default é false); o snapshot
+  // do WebSocket só lista máquina com monitoramento ligado
+  await pool.query(
+    `UPDATE maquinas SET monitoramento_ativo = true WHERE empresa_id IN ($1, $2)`,
+    [fx.A.empresaId, fx.B.empresaId]
+  );
   server = http.createServer(app);
   initTelemetriaRealtime(server);
   await new Promise<void>((ok) => server.listen(0, ok));

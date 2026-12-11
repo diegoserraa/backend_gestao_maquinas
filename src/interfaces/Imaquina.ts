@@ -51,4 +51,8 @@ export interface INovoVinculoExterno {
     referencia_externa?: string;
     sistema_origem?: string;
     observacao?: string;
+    /** Qual módulo essa máquina enxuta nasce servindo (default "monitoramento"). */
+    modulo?: "monitoramento" | "inspecao";
+    inspecao_modelo_id?: number;
+    inspecao_intervalo_dias?: number;
 }

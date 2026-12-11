@@ -6,6 +6,8 @@
  * da tela. A chave de uma permissão é "modulo.acao".
  */
 
+import { MODULOS_OPCIONAIS } from "../modulos/catalogo";
+
 export type Papel = "ADMIN" | "GESTOR" | "TECNICO" | "OPERADOR";
 
 export interface AcaoDef {
@@ -299,6 +301,55 @@ export function vedadasAoPapel(papel: string): readonly string[] {
 export function sanearPorPapel(papel: string, lista: Iterable<string>): string[] {
     const vedadas = vedadasAoPapel(papel);
     return [...lista].filter((p) => !vedadas.includes(p));
+}
+
+/**
+ * Tira da lista qualquer permissão de um módulo opcional (os/monitoramento/
+ * inspeção/epi) que a empresa não contratou. Permissão de módulo transversal
+ * (maquinas, usuários, relatórios...) nunca é afetada.
+ */
+export function filtrarPorModulos(lista: Iterable<string>, modulosAtivos: ReadonlySet<string>): string[] {
+    return [...lista].filter((p) => {
+        const modulo = p.split(".")[0];
+        return !MODULOS_OPCIONAIS.includes(modulo as never) || modulosAtivos.has(modulo);
+    });
+}
+
+/**
+ * Derruba em cascata quem dependia de um módulo desativado — ex.: sem "os",
+ * "inspecao.abrir_os" cai junto (precisa de "os.criar"). Só olha dependência
+ * ENTRE módulos diferentes: não mexe em dependência dentro do mesmo módulo
+ * (ex.: "os.criar" exige uma de "os.ver"/"os.ver_proprias", mas isso é regra
+ * de concessão — normalizar()/podar() já cuidam disso na hora de conceder;
+ * aqui não se re-valida permissão que já estava granted de propósito assim,
+ * só se reage a módulo que a empresa não tem mais).
+ */
+export function filtrarDependenciaEntreModulos(lista: Iterable<string>, modulosAtivos: ReadonlySet<string>): string[] {
+    const conjunto = new Set(lista);
+    let mudou = true;
+
+    while (mudou) {
+        mudou = false;
+
+        for (const chave of [...conjunto]) {
+            const def = defPorChave.get(chave)?.def;
+            if (!def) continue;
+
+            const moduloProprio = chave.split(".")[0];
+            const dependeDeModuloDesativado = (dep: string) => {
+                const moduloDep = dep.split(".")[0];
+                return moduloDep !== moduloProprio && MODULOS_OPCIONAIS.includes(moduloDep as never) && !modulosAtivos.has(moduloDep);
+            };
+
+            if ((def.requer ?? []).some(dependeDeModuloDesativado)) {
+                conjunto.delete(chave);
+                mudou = true;
+            }
+        }
+    }
+
+    const ordem = new Map(TODAS_PERMISSOES.map((k, i) => [k, i]));
+    return [...conjunto].sort((a, b) => (ordem.get(a) ?? 0) - (ordem.get(b) ?? 0));
 }
 
 /** Ponto de partida de cada tipo — reproduz o que cada um já podia fazer antes do sistema de permissões. */

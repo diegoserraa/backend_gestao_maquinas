@@ -57,21 +57,46 @@ export class MaquinaRepository {
 
     /**
      * "Vincular máquina do cliente" — cadastro enxuto + já marca como
-     * monitorada na hora (é literalmente pra isso que ela existe). Cria a
-     * linha em "maquinas" e a em "maquinas_vinculo_externo" juntas: a simples
-     * presença dessa segunda linha já é o que diferencia essa máquina de um
-     * cadastro normal na tela (mesmo quando a referência fica em branco).
+     * monitorada OU inspecionada na hora, conforme `dados.modulo` (é
+     * literalmente pra isso que ela existe). Cria a linha em "maquinas" e a
+     * em "maquinas_vinculo_externo" juntas: a simples presença dessa segunda
+     * linha já é o que diferencia essa máquina de um cadastro normal na tela
+     * (mesmo quando a referência fica em branco).
      */
     async criarVinculoExterno(dados: INovoVinculoExterno, empresaId: string): Promise<IMaquina> {
         return transacao(async (cliente) => {
-            const { rows: maquinaRows } = await cliente.query(
-                `
-                INSERT INTO maquinas (nome, modelo, setor_id, status, empresa_id, monitoramento_ativo)
-                VALUES ($1, $2, $3, 'ativa', $4, true)
-                RETURNING *
-                `,
-                [dados.nome, "Monitoramento (vínculo externo)", dados.setor_id, empresaId]
-            );
+            const { rows: maquinaRows } =
+                dados.modulo === "inspecao"
+                    ? await cliente.query(
+                          `
+                          INSERT INTO maquinas (
+                              nome, modelo, setor_id, status, empresa_id,
+                              inspecao_ativo, inspecao_modelo_id, inspecao_intervalo_dias, proxima_inspecao_em
+                          )
+                          VALUES (
+                              $1, $2, $3, 'ativa', $4,
+                              true, $5, $6,
+                              CASE WHEN $6::int IS NULL THEN NULL ELSE (CURRENT_DATE + ($6 || ' days')::interval)::date END
+                          )
+                          RETURNING *
+                          `,
+                          [
+                              dados.nome,
+                              "Inspeção (vínculo externo)",
+                              dados.setor_id,
+                              empresaId,
+                              dados.inspecao_modelo_id,
+                              dados.inspecao_intervalo_dias ?? null,
+                          ]
+                      )
+                    : await cliente.query(
+                          `
+                          INSERT INTO maquinas (nome, modelo, setor_id, status, empresa_id, monitoramento_ativo)
+                          VALUES ($1, $2, $3, 'ativa', $4, true)
+                          RETURNING *
+                          `,
+                          [dados.nome, "Monitoramento (vínculo externo)", dados.setor_id, empresaId]
+                      );
             const maquina = maquinaRows[0];
 
             const { rows: vinculoRows } = await cliente.query(
@@ -83,7 +108,12 @@ export class MaquinaRepository {
                 [maquina.id, dados.referencia_externa ?? null, dados.sistema_origem ?? null, dados.observacao ?? null]
             );
 
-            return { ...maquina, ...vinculoRows[0], vinculo_externo: true };
+            // sem isso, a tela mostraria "Sem setor" na máquina recém-criada
+            // até a próxima vez que a lista inteira recarregasse (listar() já
+            // faz esse JOIN, mas o "RETURNING *" acima só devolve o setor_id cru)
+            const { rows: setorRows } = await cliente.query(`SELECT id, nome FROM setores WHERE id = $1`, [dados.setor_id]);
+
+            return { ...maquina, ...vinculoRows[0], setor: setorRows[0] ?? null, vinculo_externo: true };
         });
     }
     async atualizarQrCode(id: number, qrCode: string, empresaId: string): Promise<void> {

@@ -1,8 +1,11 @@
 import { PermissaoRepository, UsuarioPermissoes } from "../repositories/PermissaoRepository";
+import { EmpresaModuloRepository } from "../repositories/EmpresaModuloRepository";
 import {
     PAPEIS_GERENCIAVEIS,
     TODAS_PERMISSOES,
     ehPermissaoValida,
+    filtrarDependenciaEntreModulos,
+    filtrarPorModulos,
     normalizar,
     padraoDoPapel,
     sanearPorPapel,
@@ -71,7 +74,7 @@ const soValidas = (lista: Iterable<string>): string[] => [...lista].filter(ehPer
 
 export class PermissaoService {
 
-    constructor(private repo = new PermissaoRepository()) {}
+    constructor(private repo = new PermissaoRepository(), private moduloRepo = new EmpresaModuloRepository()) {}
 
     private cache = new Map<number, Perfil>();
     // várias requisições do mesmo usuário ao mesmo tempo compartilham uma única ida ao banco
@@ -106,6 +109,21 @@ export class PermissaoService {
             log.info({ usuarioId, role: usuario.role }, "permissões iniciais aplicadas");
         }
 
+        const permissoesDoPapel = sanearPorPapel(usuario.role, soValidas(usuario.permissoes));
+
+        // ADMIN (dono do sistema) tem tudo, sempre — não é empresa cliente, módulo não se aplica
+        // filtrarDependenciaEntreModulos depois do filtro: se "os" caiu, derruba em cascata quem
+        // dependia dele entre módulos (ex.: "inspecao.abrir_os" precisa de "os.criar") — só isso,
+        // não re-valida dependência DENTRO do mesmo módulo (isso é regra de concessão, não de módulo)
+        let permissoesFinais: ReadonlySet<string>;
+
+        if (usuario.role === "ADMIN") {
+            permissoesFinais = TODAS;
+        } else {
+            const modulosAtivos = await this.moduloRepo.ativos(usuario.empresa_id);
+            permissoesFinais = new Set(filtrarDependenciaEntreModulos(filtrarPorModulos(permissoesDoPapel, modulosAtivos), modulosAtivos));
+        }
+
         const perfil: Perfil = {
             id: usuario.id,
             nome: usuario.nome,
@@ -115,8 +133,7 @@ export class PermissaoService {
             empresaAtiva: usuario.empresa_ativa !== false,
             deveTrocarSenha: usuario.deve_trocar_senha === true,
             versaoSessao: usuario.versao_sessao ?? 0,
-            // ADMIN (dono do sistema) tem tudo, sempre
-            permissoes: usuario.role === "ADMIN" ? TODAS : new Set(sanearPorPapel(usuario.role, soValidas(usuario.permissoes))),
+            permissoes: permissoesFinais,
             expiraEm: Date.now() + TTL_MS,
         };
 

@@ -1,6 +1,6 @@
-import { Router } from "express";
+import { Router, RequestHandler } from "express";
 import { validarBody, protegerParamsNumericos } from "../middlewares/validate";
-import { exigir, exigirQualquer } from "../middlewares/permissao";
+import { exigir, exigirQualquer, pode } from "../middlewares/permissao";
 import { LEITURA_DE_APOIO } from "../permissoes/catalogo";
 import { maquinaSchema, vinculoExternoSchema } from "../schemas/maquina";
 import { inspecaoAtivarSchema } from "../schemas/inspecao";
@@ -35,9 +35,16 @@ maquinaRoutes.patch("/:id/monitoramento", exigir("monitoramento.configurar_limit
 maquinaRoutes.patch("/:id/inspecao", exigir("inspecao.configurar_modelos"), validarBody(inspecaoAtivarSchema), maquinaController.alternarInspecao);
 
 // "Vincular máquina do cliente" — cadastro enxuto pra quem gerencia o parque
-// em outro sistema e só quer plugar o sensor aqui (mesma permissão da tela
-// "Adicionar máquinas", que é de onde essa ação vem)
-maquinaRoutes.post("/vinculo-externo", exigir("monitoramento.configurar_limites"), validarBody(vinculoExternoSchema), maquinaController.criarVinculoExterno);
+// em outro sistema e só quer plugar o sensor aqui. A permissão exigida segue
+// o módulo de destino (body.modulo): mesma permissão da tela "Adicionar
+// máquinas" (Monitoramento) ou da tela "Máquinas" de Inspeção — checada aqui
+// porque ainda não validamos o corpo (body.modulo cru), então o zod default
+// ainda não foi aplicado; por isso o fallback replica o mesmo default do schema.
+const permissaoVinculoExterno: RequestHandler = (req, res, next) => {
+    const permissao = req.body?.modulo === "inspecao" ? "inspecao.configurar_modelos" : "monitoramento.configurar_limites";
+    return pode(req, permissao) ? next() : res.status(403).json({ error: "Acesso negado", permissao_necessaria: [permissao] });
+};
+maquinaRoutes.post("/vinculo-externo", permissaoVinculoExterno, validarBody(vinculoExternoSchema), maquinaController.criarVinculoExterno);
 
 // O.S. da máquina: devolve só as que o usuário pode ver (o controller aplica o escopo)
 maquinaRoutes.get("/:id/os", exigir("maquinas.ver"), maquinaController.listarOsPorMaquina);
