@@ -13,6 +13,14 @@ export class ConfiguracaoController {
         }
     };
 
+    regrasOrdemServico = async (req: Request, res: Response) => {
+        try {
+            return res.json(await this.service.regrasOrdemServico(req.empresaId!));
+        } catch (e: any) {
+            return res.status(e.status ?? 500).json({ message: e.message || "Erro ao buscar regras da O.S." });
+        }
+    };
+
     definir = async (req: Request, res: Response) => {
         try {
             const chave = String(req.params.chave);

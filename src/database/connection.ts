@@ -4,9 +4,14 @@ import { logger } from "../config/logger";
 
 dotenv.config();
 
+// Supabase exige SSL; um Postgres próprio (ex.: container na VM) normalmente
+// não tem SSL configurado e rejeita a negociação — por isso isso é uma flag,
+// não um valor fixo.
+const sslDesativado = process.env.DB_SSL_DISABLED === "true";
+
 export const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
-    ssl: {
+    ssl: sslDesativado ? false : {
         rejectUnauthorized: false
     },
     options: "-c timezone=America/Sao_Paulo",

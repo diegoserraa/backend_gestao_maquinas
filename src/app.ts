@@ -14,6 +14,10 @@ import { logger } from "./config/logger";
 
 const app = express();
 
+// A API roda atrás de um reverse proxy (Caddy/Render) — sem isso o Express
+// não confia no X-Forwarded-For, e o express-rate-limit (que usa o IP real
+// pra identificar cada usuário) rejeita a requisição em vez de aplicar o limite.
+app.set("trust proxy", 1);
 
 // Headers de segurança padrão (proteção contra clickjacking, MIME
 // sniffing, etc.) — antes não tinha nenhum.
@@ -21,7 +25,7 @@ app.use(helmet());
 
 app.use(
   cors({
-    origin:["https://frontend-gestao-maquinas.vercel.app","http://localhost:4173",
+    origin:["https://frontend-gestao-maquinas.vercel.app","https://mymaq360.zdmsolutions.com.br","http://localhost:4173",
       "http://localhost:5173",
       // site institucional (zdmsolutions.com.br) — só chama o /contato-site
       // público abaixo, mas o CORS é por origem, não por rota: precisa

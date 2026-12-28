@@ -70,6 +70,19 @@ export class ConfiguracaoService {
         cache.delete(empresaId);
     }
 
+    /** Só as 2 flags que a tela de ações da O.S. precisa (QR pra iniciar, foto
+     * pra finalizar) — técnico/operador agem em O.S. mas não têm
+     * "configuracoes.ver", então não podem bater em listar() (traria o
+     * catálogo inteiro, inclusive configuração que não é da conta deles). */
+    async regrasOrdemServico(empresaId: string): Promise<{ exigirQrIniciar: boolean; exigirFotoFinalizar: boolean; prioridadePadrao: string }> {
+        const valores = await this.listar(empresaId);
+        return {
+            exigirQrIniciar: valores["os.exigir_qr_iniciar"] === "true",
+            exigirFotoFinalizar: valores["os.exigir_foto_finalizar"] === "true",
+            prioridadePadrao: valores["os.prioridade_padrao"],
+        };
+    }
+
     /** Helper pros outros serviços (ex.: OrdemServicoService) consultarem uma
      * chave sem reimplementar o fallback pro padrão do catálogo — passa pelo
      * mesmo cache de listar(), então não bate no banco a cada O.S. criada. */
