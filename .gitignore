@@ -1,2 +1,7 @@
 .env
 node_modules
+tsconfig.tsbuildinfo
+
+# scripts internos de uso único (seed/ajuste manual) — têm credencial de conta de demo
+# hardcoded, não devem ir pro repositório (ainda mais sendo público)
+scripts/

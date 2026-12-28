@@ -39,6 +39,7 @@ export async function carregarPerfil(req: Request, res: Response, next: NextFunc
 
     req.user!.role = perfil.role as TokenPayload["role"];
     req.permissoes = perfil.permissoes;
+    req.modulosAtivos = perfil.modulos;
 
     next();
 }
@@ -61,6 +62,18 @@ export const exigirQualquer =
     (permissoes: readonly string[]): RequestHandler =>
     (req, res, next) =>
         permissoes.some((p) => req.permissoes!.has(p)) ? next() : negar(res, [...permissoes]);
+
+/**
+ * Exige que a empresa tenha este módulo opcional contratado/ativo — usado em
+ * rotas cuja permissão de acesso (ex.: "relatorios.ver") é transversal entre
+ * módulos, mas o CONTEÚDO específico da rota é de um módulo só (ex.: o
+ * relatório de indicadores de manutenção não deve abrir pra quem não tem
+ * o módulo "os", mesmo tendo "relatorios.ver").
+ */
+export const exigirModulo =
+    (modulo: string): RequestHandler =>
+    (req, res, next) =>
+        req.modulosAtivos!.has(modulo) ? next() : res.status(403).json({ error: "Módulo não contratado", modulo_necessario: modulo });
 
 export const pode = (req: Request, permissao: string): boolean => req.permissoes!.has(permissao);
 

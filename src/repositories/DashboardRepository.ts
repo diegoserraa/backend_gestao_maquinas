@@ -560,10 +560,13 @@ async obterCustos(
 
 
     // =========================
-    // RESUMO GERAL
+    // RESUMO GERAL, CUSTO POR MÁQUINA, CUSTO POR TIPO E EVOLUÇÃO MENSAL
     // =========================
+    // as 4 consultas abaixo não dependem uma da outra — rodar em paralelo (Promise.all)
+    // em vez de em série corta a latência deste endpoint em até 4x sob carga.
 
-    const resumo = await pool.query(
+    const [resumo, maquinas, tipos, evolucao] = await Promise.all([
+        pool.query(
 
         `
 
@@ -608,7 +611,7 @@ async obterCustos(
 
         filtro.valores
 
-    );
+    ),
 
 
 
@@ -621,7 +624,7 @@ async obterCustos(
     // =========================
 
 
-    const maquinas = await pool.query(
+    pool.query(
 
         `
 
@@ -692,7 +695,7 @@ async obterCustos(
 
         filtro.valores
 
-    );
+    ),
 
 
 
@@ -705,7 +708,7 @@ async obterCustos(
     // =========================
 
 
-    const tipos = await pool.query(
+    pool.query(
 
         `
 
@@ -750,7 +753,7 @@ async obterCustos(
 
         filtro.valores
 
-    );
+    ),
 
 
 
@@ -763,7 +766,7 @@ async obterCustos(
     // =========================
 
 
-    const evolucao = await pool.query(
+    pool.query(
 
         `
 
@@ -819,7 +822,8 @@ async obterCustos(
 
         filtro.valores
 
-    );
+    ),
+    ]);
 
 
 

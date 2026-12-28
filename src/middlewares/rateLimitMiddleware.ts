@@ -2,6 +2,13 @@ import rateLimit from "express-rate-limit";
 import { Request, Response } from "express";
 import { logger } from "../config/logger";
 
+// LOAD_TEST_MODE=true libera os limiters pra rodar teste de carga (k6) contra um ambiente
+// real sem tomar 429 por conta própria. Ligar só durante a janela do teste, nunca deixar
+// setado permanentemente num ambiente que atende cliente de verdade.
+const emModoTesteDeCarga = () => process.env.NODE_ENV === "test" || process.env.LOAD_TEST_MODE === "true";
+// Mais restrito: só o k6 (não os testes automatizados, que contam com estes limites ativos).
+const apenasLoadTestExplicito = () => process.env.LOAD_TEST_MODE === "true";
+
 // log próprio (não é um erro da aplicação, é alguém batendo no limite —
 // vale registrar separado pra dar pra notar um padrão de ataque depois).
 function logBloqueio(tipo: string) {
@@ -25,8 +32,8 @@ export const apiLimiter = rateLimit({
     limit: 300,
     standardHeaders: true,
     legacyHeaders: false,
-    // os testes automatizados fazem centenas de chamadas por minuto de um único IP
-    skip: () => process.env.NODE_ENV === "test",
+    // os testes automatizados (e o k6 com LOAD_TEST_MODE=true) fazem centenas de chamadas por minuto de um único IP
+    skip: emModoTesteDeCarga,
     handler: logBloqueio("api"),
 });
 
@@ -40,13 +47,15 @@ export const loginLimiter = rateLimit({
     standardHeaders: true,
     legacyHeaders: false,
     skipSuccessfulRequests: true,
+    skip: emModoTesteDeCarga,
     handler: logBloqueio("login"),
 });
 
 /**
  * Limite de tentativas de trocar a própria senha (10 a cada 15 min por usuário): a senha atual é
  * pedida justamente para que uma sessão esquecida aberta não baste para tomar a conta, e este
- * limite impede adivinhá-la. Vale também nos testes automatizados (a menos que se peça o contrário).
+ * limite impede adivinhá-la. Vale também nos testes automatizados (a menos que se peça o contrário);
+ * só o k6 com LOAD_TEST_MODE=true pula este limite.
  */
 export function limitadorDeTrocaDeSenha(limite = Number(process.env.TROCA_SENHA_LIMITE) || 10, janelaMs = 15 * 60 * 1000) {
     return rateLimit({
@@ -55,6 +64,7 @@ export function limitadorDeTrocaDeSenha(limite = Number(process.env.TROCA_SENHA_
         standardHeaders: true,
         legacyHeaders: false,
         keyGenerator: (req) => `senha:${req.user?.id ?? "anonimo"}`,
+        skip: apenasLoadTestExplicito,
         handler: logBloqueio("troca-de-senha"),
     });
 }
@@ -90,7 +100,8 @@ export const contatoSiteLimiter = rateLimit({
 /**
  * Limite para AÇÕES do painel do administrador que criam coisas (empresas): mesmo com o token certo,
  * um token vazado não pode sair cadastrando empresas em massa. Conta por usuário (não por IP).
- * No teste automatizado o limite geral é ignorado, mas este vale (a menos que se peça o contrário).
+ * No teste automatizado o limite geral é ignorado, mas este vale (a menos que se peça o contrário);
+ * só o k6 com LOAD_TEST_MODE=true pula este limite.
  */
 export function limitadorDeCriacaoAdmin(limite = Number(process.env.ADMIN_CRIACAO_LIMITE) || 30, janelaMs = 60 * 60 * 1000) {
     return rateLimit({
@@ -99,6 +110,7 @@ export function limitadorDeCriacaoAdmin(limite = Number(process.env.ADMIN_CRIACA
         standardHeaders: true,
         legacyHeaders: false,
         keyGenerator: (req) => `admin:${req.user?.id ?? "anonimo"}`,
+        skip: apenasLoadTestExplicito,
         handler: logBloqueio("api-admin"),
     });
 }

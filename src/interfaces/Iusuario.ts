@@ -12,4 +12,6 @@ export interface IUsuario {
   deve_trocar_senha?: boolean;
   versao_sessao?: number;
   ultimo_acesso?: Date | null;
+  /** módulos que esse funcionário pode acessar (dentre os contratados) — só vale pra TECNICO/OPERADOR */
+  modulos?: string[];
 }

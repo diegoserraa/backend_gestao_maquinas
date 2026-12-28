@@ -15,6 +15,7 @@ export class PermissaoController {
         return res.json({
             usuario: { id: req.user!.id, role: req.user!.role },
             permissoes: [...req.permissoes!],
+            modulos: [...req.modulosAtivos!],
         });
     };
 

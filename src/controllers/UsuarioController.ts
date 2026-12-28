@@ -17,6 +17,12 @@ export class UsuarioController {
         return res.json(user);
     };
 
+    buscarModulos = async (req: Request, res: Response) => {
+        const id = Number(req.params.id);
+        const modulos = await this.service.buscarModulos(id, req.empresaId!);
+        return res.json(modulos);
+    };
+
     criar = async (req: Request, res: Response) => {
         const user = await this.service.criar(req.body, req.empresaId!, atorDe(req));
         return res.status(201).json(user);

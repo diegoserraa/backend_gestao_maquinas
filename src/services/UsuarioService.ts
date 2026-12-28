@@ -1,5 +1,7 @@
 import bcrypt from "bcrypt";
 import { UsuarioRepository } from "../repositories/UsuarioRepository";
+import { EmpresaModuloRepository } from "../repositories/EmpresaModuloRepository";
+import { UsuarioModuloRepository } from "../repositories/UsuarioModuloRepository";
 import { IUsuario } from "../interfaces/Iusuario";
 import { Ator, permissaoService } from "./PermissaoService";
 import { PAPEIS_GERENCIAVEIS } from "../permissoes/catalogo";
@@ -15,6 +17,8 @@ import { invalido, naoEncontrado, proibido } from "../utils/erros";
 export class UsuarioService {
 
     private repo = new UsuarioRepository();
+    private moduloRepo = new EmpresaModuloRepository();
+    private usuarioModuloRepo = new UsuarioModuloRepository();
 
     async listar(empresaId: string) {
         return this.repo.listar(empresaId);
@@ -28,6 +32,27 @@ export class UsuarioService {
         }
 
         return user;
+    }
+
+    /** Módulos contratados pela empresa + o estado atual pra esse funcionário (pra tela de edição). */
+    async buscarModulos(id: number, empresaId: string) {
+        const user = await this.buscarPorId(id, empresaId);
+        const contratados = [...(await this.moduloRepo.ativos(empresaId))];
+        const permitidos = await this.usuarioModuloRepo.listar(user.id as number, contratados);
+        return { contratados, permitidos };
+    }
+
+    /** Só TECNICO/OPERADOR tem restrição por módulo — GESTOR (único por empresa) sempre vê tudo contratado. */
+    private async aplicarModulos(usuarioId: number, role: string, modulos: string[] | undefined, empresaId: string, atualizadoPor: number) {
+        if (modulos === undefined || !PAPEIS_GERENCIAVEIS.includes(role as never)) return;
+
+        const contratados = [...(await this.moduloRepo.ativos(empresaId))];
+        const invalidos = modulos.filter((m) => !contratados.includes(m));
+        if (invalidos.length > 0) {
+            throw invalido(`Módulo não contratado pela empresa: ${invalidos.join(", ")}`);
+        }
+
+        await this.usuarioModuloRepo.definir(usuarioId, modulos, contratados, atualizadoPor);
     }
 
     /** Quem chama pode mexer neste funcionário? */
@@ -84,6 +109,8 @@ export class UsuarioService {
             empresaId,
         });
 
+        await this.aplicarModulos(criado.id as number, criado.role, user.modulos, empresaId, ator.id);
+
         return criado;
     }
 
@@ -108,6 +135,8 @@ export class UsuarioService {
                 "mudanca_de_tipo"
             );
         }
+
+        await this.aplicarModulos(id, user.role, user.modulos, empresaId, ator.id);
 
         permissaoService.invalidar(id);
 

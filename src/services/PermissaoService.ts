@@ -1,5 +1,7 @@
 import { PermissaoRepository, UsuarioPermissoes } from "../repositories/PermissaoRepository";
 import { EmpresaModuloRepository } from "../repositories/EmpresaModuloRepository";
+import { UsuarioModuloRepository } from "../repositories/UsuarioModuloRepository";
+import { MODULOS_OPCIONAIS } from "../modulos/catalogo";
 import {
     PAPEIS_GERENCIAVEIS,
     TODAS_PERMISSOES,
@@ -32,6 +34,8 @@ export interface Perfil {
     deveTrocarSenha: boolean;
     versaoSessao: number;
     permissoes: ReadonlySet<string>;
+    /** Módulos opcionais que a empresa tem contratados/ativos (ADMIN: todos). */
+    modulos: ReadonlySet<string>;
     expiraEm: number;
 }
 
@@ -74,7 +78,11 @@ const soValidas = (lista: Iterable<string>): string[] => [...lista].filter(ehPer
 
 export class PermissaoService {
 
-    constructor(private repo = new PermissaoRepository(), private moduloRepo = new EmpresaModuloRepository()) {}
+    constructor(
+        private repo = new PermissaoRepository(),
+        private moduloRepo = new EmpresaModuloRepository(),
+        private usuarioModuloRepo = new UsuarioModuloRepository()
+    ) {}
 
     private cache = new Map<number, Perfil>();
     // várias requisições do mesmo usuário ao mesmo tempo compartilham uma única ida ao banco
@@ -116,12 +124,18 @@ export class PermissaoService {
         // dependia dele entre módulos (ex.: "inspecao.abrir_os" precisa de "os.criar") — só isso,
         // não re-valida dependência DENTRO do mesmo módulo (isso é regra de concessão, não de módulo)
         let permissoesFinais: ReadonlySet<string>;
+        let modulos: ReadonlySet<string>;
 
         if (usuario.role === "ADMIN") {
             permissoesFinais = TODAS;
+            modulos = new Set(MODULOS_OPCIONAIS);
         } else {
-            const modulosAtivos = await this.moduloRepo.ativos(usuario.empresa_id);
+            const modulosContratados = await this.moduloRepo.ativos(usuario.empresa_id);
+            // módulo contratado pela empresa, mas que esse funcionário específico não foi liberado pra
+            // ver (ex.: técnico de Monitoramento sem acesso a EPI) — sem restrição = vê tudo contratado
+            const modulosAtivos = await this.usuarioModuloRepo.permitidos(usuario.id, modulosContratados);
             permissoesFinais = new Set(filtrarDependenciaEntreModulos(filtrarPorModulos(permissoesDoPapel, modulosAtivos), modulosAtivos));
+            modulos = modulosAtivos;
         }
 
         const perfil: Perfil = {
@@ -134,6 +148,7 @@ export class PermissaoService {
             deveTrocarSenha: usuario.deve_trocar_senha === true,
             versaoSessao: usuario.versao_sessao ?? 0,
             permissoes: permissoesFinais,
+            modulos,
             expiraEm: Date.now() + TTL_MS,
         };
 

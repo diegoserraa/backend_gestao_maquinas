@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { exigir } from "../middlewares/permissao";
+import { exigir, exigirModulo } from "../middlewares/permissao";
 import { RelatorioController } from "../controllers/RelatorioController";
 
 const relatorioRoutes = Router();
@@ -9,37 +9,37 @@ const relatorioController = new RelatorioController();
 /* =========================
    HISTÓRICO DE OS
 ========================= */
-relatorioRoutes.get("/ordens-servico", exigir("relatorios.exportar"), relatorioController.ExportarHistoricoOS);
-relatorioRoutes.get("/ordens-servico/preview", exigir("relatorios.ver"), relatorioController.previewHistoricoOS);
+relatorioRoutes.get("/ordens-servico", exigir("relatorios.exportar"), exigirModulo("os"), relatorioController.ExportarHistoricoOS);
+relatorioRoutes.get("/ordens-servico/preview", exigir("relatorios.ver"), exigirModulo("os"), relatorioController.previewHistoricoOS);
 
 /* =========================
    INDICADORES POR MÁQUINA
 ========================= */
-relatorioRoutes.get("/manutencao", exigir("relatorios.exportar"), relatorioController.ExportarIndicadoresMaquinas);
-relatorioRoutes.get("/manutencao/preview", exigir("relatorios.ver"), relatorioController.previewIndicadoresMaquinas);
+relatorioRoutes.get("/manutencao", exigir("relatorios.exportar"), exigirModulo("os"), relatorioController.ExportarIndicadoresMaquinas);
+relatorioRoutes.get("/manutencao/preview", exigir("relatorios.ver"), exigirModulo("os"), relatorioController.previewIndicadoresMaquinas);
 
 /* =========================
    PRODUTIVIDADE POR TÉCNICO
 ========================= */
-relatorioRoutes.get("/tecnicos", exigir("relatorios.exportar"), relatorioController.ExportarProdutividadeTecnico);
-relatorioRoutes.get("/tecnicos/preview", exigir("relatorios.ver"), relatorioController.previewProdutividadeTecnico);
+relatorioRoutes.get("/tecnicos", exigir("relatorios.exportar"), exigirModulo("os"), relatorioController.ExportarProdutividadeTecnico);
+relatorioRoutes.get("/tecnicos/preview", exigir("relatorios.ver"), exigirModulo("os"), relatorioController.previewProdutividadeTecnico);
 
 /* =========================
    ALERTAS DE MONITORAMENTO
 ========================= */
-relatorioRoutes.get("/alertas", exigir("relatorios.exportar"), relatorioController.ExportarAlertasMonitoramento);
-relatorioRoutes.get("/alertas/preview", exigir("relatorios.ver"), relatorioController.previewAlertasMonitoramento);
+relatorioRoutes.get("/alertas", exigir("relatorios.exportar"), exigirModulo("monitoramento"), relatorioController.ExportarAlertasMonitoramento);
+relatorioRoutes.get("/alertas/preview", exigir("relatorios.ver"), exigirModulo("monitoramento"), relatorioController.previewAlertasMonitoramento);
 
 /* =========================
    INSPEÇÕES DE SEGURANÇA
 ========================= */
-relatorioRoutes.get("/inspecoes", exigir("relatorios.exportar"), relatorioController.ExportarInspecoes);
-relatorioRoutes.get("/inspecoes/preview", exigir("relatorios.ver"), relatorioController.previewInspecoes);
+relatorioRoutes.get("/inspecoes", exigir("relatorios.exportar"), exigirModulo("inspecao"), relatorioController.ExportarInspecoes);
+relatorioRoutes.get("/inspecoes/preview", exigir("relatorios.ver"), exigirModulo("inspecao"), relatorioController.previewInspecoes);
 
 /* =========================
    RASTREABILIDADE DE ESTOQUE DE EPI
 ========================= */
-relatorioRoutes.get("/epi-estoque", exigir("relatorios.exportar"), relatorioController.ExportarEstoqueEpi);
-relatorioRoutes.get("/epi-estoque/preview", exigir("relatorios.ver"), relatorioController.previewEstoqueEpi);
+relatorioRoutes.get("/epi-estoque", exigir("relatorios.exportar"), exigirModulo("epi"), relatorioController.ExportarEstoqueEpi);
+relatorioRoutes.get("/epi-estoque/preview", exigir("relatorios.ver"), exigirModulo("epi"), relatorioController.previewEstoqueEpi);
 
 export { relatorioRoutes };

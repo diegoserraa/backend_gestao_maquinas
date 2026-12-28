@@ -34,14 +34,23 @@ export class AuthService {
             throw invalido("Usuário inativo. Fale com o gestor da sua empresa.");
         }
 
+        // situação da empresa e permissões não dependem uma da outra: busca as duas em paralelo
+        // em vez de em série (cada uma é uma ida a mais no banco, que no remoto pesa no login).
+        const [empresa, perfil] = await Promise.all([
+            this.empresas.situacao(user.empresa_id as string),
+            permissaoService.perfil(user.id as number),
+        ]);
+
         // empresa inativada pelo dono do sistema: ninguém dela entra (depois de conferir a senha, para não revelar nada)
-        const empresa = await this.empresas.situacao(user.empresa_id as string);
         if (!empresa || !empresa.ativo) {
             logger.warn({ email, userId: user.id, empresaId: user.empresa_id }, "login recusado: empresa inativa");
             throw invalido("Empresa inativa. Fale com o suporte.");
         }
 
-        await this.repo.registrarAcesso(user.id as number);
+        // é só auditoria de "último acesso": não precisa atrasar a resposta do login por causa dela
+        this.repo
+            .registrarAcesso(user.id as number)
+            .catch((erro) => logger.error({ err: erro, userId: user.id }, "falha ao registrar último acesso"));
 
         logger.info({ email, userId: user.id, empresaId: user.empresa_id }, "login bem-sucedido");
 
@@ -51,9 +60,6 @@ export class AuthService {
             empresa_id: user.empresa_id as string,
             versao_sessao: user.versao_sessao,
         });
-
-        // as permissões já vêm no login: o front monta menus e botões sem uma segunda chamada
-        const perfil = await permissaoService.perfil(user.id as number);
 
         return {
             token,
@@ -66,7 +72,8 @@ export class AuthService {
                 // conta criada pelo painel: a tela leva direto para a troca da senha temporária
                 deve_trocar_senha: user.deve_trocar_senha === true
             },
-            permissoes: [...(perfil?.permissoes ?? [])]
+            permissoes: [...(perfil?.permissoes ?? [])],
+            modulos: [...(perfil?.modulos ?? [])]
         };
     }
 }

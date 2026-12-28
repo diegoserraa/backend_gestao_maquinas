@@ -11,6 +11,8 @@ declare global {
             empresaId?: string;
             /** Permissões do usuário logado (preenchido pelo carregarPerfil; ADMIN tem todas). */
             permissoes?: ReadonlySet<string>;
+            /** Módulos opcionais contratados pela empresa (preenchido pelo carregarPerfil; ADMIN tem todos). */
+            modulosAtivos?: ReadonlySet<string>;
         }
     }
 }

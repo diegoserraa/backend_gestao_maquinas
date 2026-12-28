@@ -8,3 +8,7 @@ export const trocarSenhaSchema = z.object({
         .min(1, "Informe a nova senha")
         .refine((s) => Buffer.byteLength(s, "utf8") <= 72, "A nova senha pode ter no máximo 72 caracteres"),
 });
+
+export const dashboardWidgetsSchema = z.object({
+    modulos: z.array(z.string().min(1)).max(10),
+});

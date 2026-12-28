@@ -86,11 +86,13 @@ export class InspecaoRepository {
     ): Promise<any[]> {
         const { rows } = await pool.query(
             `
-            SELECT i.*, m.nome AS maquina_nome,
+            SELECT i.*, m.nome AS maquina_nome, s.nome AS setor_nome, u.nome AS tecnico_nome,
                 (SELECT COUNT(*)::int FROM inspecao_respostas r
                   WHERE r.inspecao_id = i.id AND r.resposta = 'nao_ok') AS total_reprovados
             FROM inspecoes i
             JOIN maquinas m ON m.id = i.maquina_id
+            LEFT JOIN setores s ON s.id = m.setor_id
+            LEFT JOIN usuarios u ON u.id = i.tecnico_id
             WHERE i.empresa_id = $1
               AND ($2::int IS NULL OR i.maquina_id = $2)
               AND ($3::date IS NULL OR i.criado_em >= $3)
