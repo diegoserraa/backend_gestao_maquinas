@@ -76,8 +76,7 @@ export class OsMaterialRepository {
      * data_ref é om.criado_em quando itemizado (data em que o item foi
      * confirmado) e os.data_abertura no fallback (não existe outra data
      * pra uma O.S. sem nenhum material lançado). */
-    private sqlMaterialUnificado(comMaquina: boolean) {
-        const filtroMaquina = comMaquina ? "AND os.maquina_id = $2" : "";
+    private sqlMaterialUnificado(filtroExtra: string) {
         return `
             WITH material_unificado AS (
                 SELECT
@@ -90,7 +89,7 @@ export class OsMaterialRepository {
                 FROM os_materiais om
                 INNER JOIN ordens_servico os ON os.id = om.ordem_servico_id
                 INNER JOIN maquinas mq ON mq.id = os.maquina_id
-                WHERE om.empresa_id = $1 ${filtroMaquina}
+                WHERE om.empresa_id = $1 ${filtroExtra}
 
                 UNION ALL
 
@@ -103,7 +102,7 @@ export class OsMaterialRepository {
                     mq.nome AS maquina_nome
                 FROM ordens_servico os
                 INNER JOIN maquinas mq ON mq.id = os.maquina_id
-                WHERE os.empresa_id = $1 ${filtroMaquina}
+                WHERE os.empresa_id = $1 ${filtroExtra}
                     AND COALESCE(os.valor_gasto, 0) > 0
                     AND NOT EXISTS (SELECT 1 FROM os_materiais om2 WHERE om2.ordem_servico_id = os.id)
             )
@@ -111,11 +110,25 @@ export class OsMaterialRepository {
     }
 
     /** Resumo + os 3 rankings que alimentam o relatório e o widget do dashboard —
-     * tudo em paralelo, consultas independentes entre si. */
-    async relatorio(empresaId: string, dataInicio?: string, dataFim?: string) {
+     * tudo em paralelo, consultas independentes entre si. setorId/maquinaId
+     * (opcionais) ajudam o gestor a focar o relatório, igual aos outros
+     * relatórios de O.S. */
+    async relatorio(empresaId: string, dataInicio?: string, dataFim?: string, setorId?: string, maquinaId?: string) {
         const valores: any[] = [empresaId];
-        const condicoes: string[] = [];
+        const condicoesExtra: string[] = [];
 
+        if (setorId) {
+            valores.push(Number(setorId));
+            condicoesExtra.push(`mq.setor_id = $${valores.length}`);
+        }
+        if (maquinaId) {
+            valores.push(Number(maquinaId));
+            condicoesExtra.push(`os.maquina_id = $${valores.length}`);
+        }
+
+        const filtroExtra = condicoesExtra.length ? `AND ${condicoesExtra.join(" AND ")}` : "";
+
+        const condicoes: string[] = [];
         if (dataInicio) {
             valores.push(dataInicio);
             condicoes.push(`mu.data_ref >= $${valores.length}`);
@@ -126,7 +139,7 @@ export class OsMaterialRepository {
         }
 
         const where = condicoes.length ? `AND ${condicoes.join(" AND ")}` : "";
-        const cte = this.sqlMaterialUnificado(false);
+        const cte = this.sqlMaterialUnificado(filtroExtra);
 
         const [resumo, porCategoria, porMaquina, evolucaoMensal] = await Promise.all([
             pool.query(
@@ -212,7 +225,7 @@ export class OsMaterialRepository {
         }
 
         const where = condicoes.length ? `AND ${condicoes.join(" AND ")}` : "";
-        const cte = this.sqlMaterialUnificado(true);
+        const cte = this.sqlMaterialUnificado("AND os.maquina_id = $2");
 
         const [resumo, porCategoria, evolucaoMensal] = await Promise.all([
             pool.query(

@@ -13,8 +13,14 @@ export class OsMaterialController {
 
     relatorio = async (req: Request, res: Response) => {
         try {
-            const { dataInicio, dataFim } = req.query;
-            const dados = await this.service.relatorio(req.empresaId!, dataInicio as string, dataFim as string);
+            const { dataInicio, dataFim, setorId, maquinaId } = req.query;
+            const dados = await this.service.relatorio(
+                req.empresaId!,
+                dataInicio as string,
+                dataFim as string,
+                setorId as string,
+                maquinaId as string
+            );
             return res.json(dados);
         } catch (e: any) {
             return this.tratarErro(e, res, "Erro ao gerar relatório de materiais");

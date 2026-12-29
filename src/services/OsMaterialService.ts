@@ -69,8 +69,8 @@ export class OsMaterialService {
 
     /** Alimenta a página de relatório e o card do dashboard — mesmo payload
      * pros dois, cada um mostra o quanto quiser dele. */
-    async relatorio(empresaId: string, dataInicio?: string, dataFim?: string) {
-        return this.repo.relatorio(empresaId, dataInicio, dataFim);
+    async relatorio(empresaId: string, dataInicio?: string, dataFim?: string, setorId?: string, maquinaId?: string) {
+        return this.repo.relatorio(empresaId, dataInicio, dataFim, setorId, maquinaId);
     }
 
     /** Mesma ideia, filtrado numa máquina só — card da tela de detalhes. */
