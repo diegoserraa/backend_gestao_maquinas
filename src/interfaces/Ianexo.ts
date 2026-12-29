@@ -13,6 +13,7 @@ export interface IAnexo {
     | "OS_ABERTURA"
     | "OS_FECHAMENTO"
     | "INSPECAO_RESPOSTA"
-    | "EPI_ENTREGA";
+    | "EPI_ENTREGA"
+    | "OS_RECIBO";
   created_at?: Date;
 }

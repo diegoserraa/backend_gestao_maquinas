@@ -1,14 +1,19 @@
 import { OsMaterialRepository } from "../repositories/OsMaterialRepository";
 import { OrdemServicoRepository } from "../repositories/OrdemServicoRepository";
 import { ReciboIAService } from "./ReciboIAService";
+import { AnexoService } from "./AnexoService";
 import { IOsMaterialNovo, IRascunhoRecibo } from "../interfaces/IosMaterial";
 import { naoEncontrado } from "../utils/erros";
+import { logger } from "../config/logger";
+
+const log = logger.child({ modulo: "os-material" });
 
 export class OsMaterialService {
 
     private repo = new OsMaterialRepository();
     private osRepo = new OrdemServicoRepository();
     private ia = new ReciboIAService();
+    private anexos = new AnexoService();
 
     private async confirmarOsExiste(ordemServicoId: number, empresaId: string) {
         const os = await this.osRepo.buscarPorId(ordemServicoId, empresaId);
@@ -21,11 +26,23 @@ export class OsMaterialService {
         return this.repo.listarPorOS(ordemServicoId, empresaId);
     }
 
-    /** Só lê a foto e devolve o rascunho — nada é gravado até o técnico
-     * confirmar via confirmarItens(). */
+    /** Lê a foto e devolve o rascunho — os ITENS só são gravados quando o
+     * técnico confirma via confirmarItens(). A FOTO em si já é salva como
+     * anexo aqui (origem OS_RECIBO), pra poder comparar depois visitando a
+     * O.S. — guardamos mesmo que o técnico ainda vá editar os itens, já
+     * que a leitura deu certo e a foto em si não muda com a edição. Se o
+     * upload do anexo falhar, não derruba a leitura (o rascunho já foi
+     * extraído com sucesso) — só loga, pra não perder o trabalho da I.A.
+     * por causa de um problema no Storage. */
     async extrairDeRecibo(ordemServicoId: number, empresaId: string, foto: Express.Multer.File): Promise<IRascunhoRecibo> {
         await this.confirmarOsExiste(ordemServicoId, empresaId);
-        return this.ia.extrairDeFoto(foto.buffer, foto.mimetype);
+        const rascunho = await this.ia.extrairDeFoto(foto.buffer, foto.mimetype);
+
+        this.anexos
+            .upload({ ordem_servico_id: ordemServicoId, origem: "OS_RECIBO" }, foto, empresaId)
+            .catch((erro) => log.error({ err: erro, ordemServicoId }, "falha ao salvar foto do recibo como anexo"));
+
+        return rascunho;
     }
 
     /** Grava os itens (confirmados/corrigidos pelo técnico) e recalcula o

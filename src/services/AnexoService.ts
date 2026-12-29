@@ -58,6 +58,9 @@ export class AnexoService {
             case "EPI_ENTREGA":
                 return `epi-entrega/${dados.epi_entrega_id}`;
 
+            case "OS_RECIBO":
+                return `os-recibo/${dados.ordem_servico_id}`;
+
             default:
                 throw new Error("Origem inválida");
         }
@@ -79,7 +82,7 @@ export class AnexoService {
             ordem_servico_id?: number;
             inspecao_resposta_id?: number;
             epi_entrega_id?: number;
-            origem: "MAQUINA" | "OS_ABERTURA" | "OS_FECHAMENTO" | "INSPECAO_RESPOSTA" | "EPI_ENTREGA";
+            origem: "MAQUINA" | "OS_ABERTURA" | "OS_FECHAMENTO" | "INSPECAO_RESPOSTA" | "EPI_ENTREGA" | "OS_RECIBO";
         },
         file: Express.Multer.File,
         empresaId: string
