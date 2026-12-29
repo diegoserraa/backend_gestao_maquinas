@@ -30,11 +30,18 @@ const EXTRAIR_ITENS_TOOL = {
                 items: {
                     type: "object",
                     properties: {
-                        descricao: { type: "string", description: "Descrição do item comprado" },
+                        descricao: { type: "string", description: "Descrição do item exatamente como está no recibo" },
                         quantidade: { type: "number", description: "Quantidade comprada, 1 se não especificado" },
                         valor_unitario: { type: "number", description: "Valor unitário em reais (não o total da linha)" },
+                        categoria: {
+                            type: ["string", "null"],
+                            description:
+                                "Classificação GENÉRICA do tipo de peça, em minúsculas, 1-2 palavras (ex.: 'correia', 'rolamento', 'oleo lubrificante', 'parafuso', 'filtro', 'graxa', 'vedacao'). " +
+                                "Use a mesma categoria pra itens do mesmo tipo mesmo que a descrição do recibo seja diferente (ex.: 'Correia V A-45' e 'Correia trapezoidal 4L450' são ambos categoria 'correia'). " +
+                                "null se não der pra classificar com confiança.",
+                        },
                     },
-                    required: ["descricao", "quantidade", "valor_unitario"],
+                    required: ["descricao", "quantidade", "valor_unitario", "categoria"],
                 },
             },
         },
@@ -104,6 +111,7 @@ export class ReciboIAService {
                 descricao: String(item.descricao ?? "").trim() || "Item não identificado",
                 quantidade: Number(item.quantidade) > 0 ? Number(item.quantidade) : 1,
                 valor_unitario: Number(item.valor_unitario) >= 0 ? Number(item.valor_unitario) : 0,
+                categoria: item.categoria ? String(item.categoria).trim().toLowerCase() || null : null,
             })),
         };
     }

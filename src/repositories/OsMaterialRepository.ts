@@ -46,11 +46,11 @@ export class OsMaterialRepository {
                 const { rows } = await cliente.query(
                     `
                     INSERT INTO os_materiais
-                        (ordem_servico_id, empresa_id, descricao, quantidade, valor_unitario, valor_total, origem, criado_por)
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                        (ordem_servico_id, empresa_id, descricao, quantidade, valor_unitario, valor_total, categoria, origem, criado_por)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
                     RETURNING *
                     `,
-                    [ordemServicoId, empresaId, item.descricao, item.quantidade, item.valor_unitario, valorTotal, item.origem, criadoPor]
+                    [ordemServicoId, empresaId, item.descricao, item.quantidade, item.valor_unitario, valorTotal, item.categoria ?? null, item.origem, criadoPor]
                 );
                 inseridos.push(rows[0]);
             }
