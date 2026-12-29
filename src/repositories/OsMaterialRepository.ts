@@ -67,84 +67,123 @@ export class OsMaterialRepository {
         return (rowCount ?? 0) > 0;
     }
 
-    /** Filtro de período por data de registro do material (quando foi confirmado,
-     * não a data da O.S.) — mesmo espírito do filtro de DashboardRepository, mas
-     * local porque nenhuma outra classe reaproveita esse helper hoje. */
-    private filtroPeriodo(empresaId: string, dataInicio?: string, dataFim?: string) {
-        const valores: any[] = [empresaId];
-        const condicoes: string[] = [];
+    /** Base de material "unificada": une os itens com nota anexada
+     * (os_materiais, um por linha do recibo) com as O.S. que têm um
+     * valor_gasto lançado na mão e NENHUM item registrado (sem nota) —
+     * senão essas O.S. ficavam de fora do relatório mesmo tendo gasto real.
+     * Pra quem tem nota, confirmarItens()/excluir() já mantêm valor_gasto
+     * em sincronia com a soma dos itens, então não há dupla contagem.
+     * data_ref é om.criado_em quando itemizado (data em que o item foi
+     * confirmado) e os.data_abertura no fallback (não existe outra data
+     * pra uma O.S. sem nenhum material lançado). */
+    private sqlMaterialUnificado(comMaquina: boolean) {
+        const filtroMaquina = comMaquina ? "AND os.maquina_id = $2" : "";
+        return `
+            WITH material_unificado AS (
+                SELECT
+                    om.ordem_servico_id,
+                    om.valor_total,
+                    COALESCE(NULLIF(TRIM(om.categoria), ''), 'sem categoria') AS categoria,
+                    om.criado_em AS data_ref,
+                    mq.id AS maquina_id,
+                    mq.nome AS maquina_nome
+                FROM os_materiais om
+                INNER JOIN ordens_servico os ON os.id = om.ordem_servico_id
+                INNER JOIN maquinas mq ON mq.id = os.maquina_id
+                WHERE om.empresa_id = $1 ${filtroMaquina}
 
-        if (dataInicio) {
-            valores.push(dataInicio);
-            condicoes.push(`om.criado_em >= $${valores.length}`);
-        }
-        if (dataFim) {
-            valores.push(dataFim);
-            condicoes.push(`om.criado_em <= $${valores.length}`);
-        }
+                UNION ALL
 
-        return { where: condicoes.length ? `AND ${condicoes.join(" AND ")}` : "", valores };
+                SELECT
+                    os.id AS ordem_servico_id,
+                    os.valor_gasto AS valor_total,
+                    'sem nota' AS categoria,
+                    os.data_abertura AS data_ref,
+                    mq.id AS maquina_id,
+                    mq.nome AS maquina_nome
+                FROM ordens_servico os
+                INNER JOIN maquinas mq ON mq.id = os.maquina_id
+                WHERE os.empresa_id = $1 ${filtroMaquina}
+                    AND COALESCE(os.valor_gasto, 0) > 0
+                    AND NOT EXISTS (SELECT 1 FROM os_materiais om2 WHERE om2.ordem_servico_id = os.id)
+            )
+        `;
     }
 
     /** Resumo + os 3 rankings que alimentam o relatório e o widget do dashboard —
      * tudo em paralelo, consultas independentes entre si. */
     async relatorio(empresaId: string, dataInicio?: string, dataFim?: string) {
-        const filtro = this.filtroPeriodo(empresaId, dataInicio, dataFim);
+        const valores: any[] = [empresaId];
+        const condicoes: string[] = [];
+
+        if (dataInicio) {
+            valores.push(dataInicio);
+            condicoes.push(`mu.data_ref >= $${valores.length}`);
+        }
+        if (dataFim) {
+            valores.push(dataFim);
+            condicoes.push(`mu.data_ref <= $${valores.length}`);
+        }
+
+        const where = condicoes.length ? `AND ${condicoes.join(" AND ")}` : "";
+        const cte = this.sqlMaterialUnificado(false);
 
         const [resumo, porCategoria, porMaquina, evolucaoMensal] = await Promise.all([
             pool.query(
                 `
+                ${cte}
                 SELECT
-                    COALESCE(SUM(om.valor_total), 0) AS total_gasto,
+                    COALESCE(SUM(mu.valor_total), 0) AS total_gasto,
                     COUNT(*) AS total_itens,
-                    COUNT(DISTINCT om.ordem_servico_id) AS total_os
-                FROM os_materiais om
-                WHERE om.empresa_id = $1 ${filtro.where}
+                    COUNT(DISTINCT mu.ordem_servico_id) AS total_os
+                FROM material_unificado mu
+                WHERE 1=1 ${where}
                 `,
-                filtro.valores
+                valores
             ),
             pool.query(
                 `
+                ${cte}
                 SELECT
-                    COALESCE(NULLIF(TRIM(om.categoria), ''), 'sem categoria') AS categoria,
-                    COALESCE(SUM(om.valor_total), 0) AS total_gasto,
+                    mu.categoria,
+                    COALESCE(SUM(mu.valor_total), 0) AS total_gasto,
                     COUNT(*) AS total_itens
-                FROM os_materiais om
-                WHERE om.empresa_id = $1 ${filtro.where}
+                FROM material_unificado mu
+                WHERE 1=1 ${where}
                 GROUP BY 1
                 ORDER BY total_gasto DESC
                 LIMIT 10
                 `,
-                filtro.valores
+                valores
             ),
             pool.query(
                 `
+                ${cte}
                 SELECT
-                    mq.id AS maquina_id,
-                    mq.nome AS maquina_nome,
-                    COALESCE(SUM(om.valor_total), 0) AS total_gasto,
+                    mu.maquina_id,
+                    mu.maquina_nome,
+                    COALESCE(SUM(mu.valor_total), 0) AS total_gasto,
                     COUNT(*) AS total_itens
-                FROM os_materiais om
-                INNER JOIN ordens_servico os ON os.id = om.ordem_servico_id
-                INNER JOIN maquinas mq ON mq.id = os.maquina_id
-                WHERE om.empresa_id = $1 ${filtro.where}
-                GROUP BY mq.id, mq.nome
+                FROM material_unificado mu
+                WHERE 1=1 ${where}
+                GROUP BY mu.maquina_id, mu.maquina_nome
                 ORDER BY total_gasto DESC
                 LIMIT 10
                 `,
-                filtro.valores
+                valores
             ),
             pool.query(
                 `
+                ${cte}
                 SELECT
-                    to_char(date_trunc('month', om.criado_em), 'YYYY-MM') AS mes,
-                    COALESCE(SUM(om.valor_total), 0) AS total_gasto
-                FROM os_materiais om
-                WHERE om.empresa_id = $1 ${filtro.where}
+                    to_char(date_trunc('month', mu.data_ref), 'YYYY-MM') AS mes,
+                    COALESCE(SUM(mu.valor_total), 0) AS total_gasto
+                FROM material_unificado mu
+                WHERE 1=1 ${where}
                 GROUP BY 1
                 ORDER BY 1 ASC
                 `,
-                filtro.valores
+                valores
             ),
         ]);
 
@@ -165,38 +204,38 @@ export class OsMaterialRepository {
 
         if (dataInicio) {
             valores.push(dataInicio);
-            condicoes.push(`om.criado_em >= $${valores.length}`);
+            condicoes.push(`mu.data_ref >= $${valores.length}`);
         }
         if (dataFim) {
             valores.push(dataFim);
-            condicoes.push(`om.criado_em <= $${valores.length}`);
+            condicoes.push(`mu.data_ref <= $${valores.length}`);
         }
 
         const where = condicoes.length ? `AND ${condicoes.join(" AND ")}` : "";
-        const base = `
-            FROM os_materiais om
-            INNER JOIN ordens_servico os ON os.id = om.ordem_servico_id
-            WHERE om.empresa_id = $1 AND os.maquina_id = $2 ${where}
-        `;
+        const cte = this.sqlMaterialUnificado(true);
 
         const [resumo, porCategoria, evolucaoMensal] = await Promise.all([
             pool.query(
                 `
+                ${cte}
                 SELECT
-                    COALESCE(SUM(om.valor_total), 0) AS total_gasto,
+                    COALESCE(SUM(mu.valor_total), 0) AS total_gasto,
                     COUNT(*) AS total_itens,
-                    COUNT(DISTINCT om.ordem_servico_id) AS total_os
-                ${base}
+                    COUNT(DISTINCT mu.ordem_servico_id) AS total_os
+                FROM material_unificado mu
+                WHERE 1=1 ${where}
                 `,
                 valores
             ),
             pool.query(
                 `
+                ${cte}
                 SELECT
-                    COALESCE(NULLIF(TRIM(om.categoria), ''), 'sem categoria') AS categoria,
-                    COALESCE(SUM(om.valor_total), 0) AS total_gasto,
+                    mu.categoria,
+                    COALESCE(SUM(mu.valor_total), 0) AS total_gasto,
                     COUNT(*) AS total_itens
-                ${base}
+                FROM material_unificado mu
+                WHERE 1=1 ${where}
                 GROUP BY 1
                 ORDER BY total_gasto DESC
                 LIMIT 10
@@ -205,10 +244,12 @@ export class OsMaterialRepository {
             ),
             pool.query(
                 `
+                ${cte}
                 SELECT
-                    to_char(date_trunc('month', om.criado_em), 'YYYY-MM') AS mes,
-                    COALESCE(SUM(om.valor_total), 0) AS total_gasto
-                ${base}
+                    to_char(date_trunc('month', mu.data_ref), 'YYYY-MM') AS mes,
+                    COALESCE(SUM(mu.valor_total), 0) AS total_gasto
+                FROM material_unificado mu
+                WHERE 1=1 ${where}
                 GROUP BY 1
                 ORDER BY 1 ASC
                 `,
