@@ -73,6 +73,11 @@ export class OsMaterialService {
         return this.repo.relatorio(empresaId, dataInicio, dataFim);
     }
 
+    /** Mesma ideia, filtrado numa máquina só — card da tela de detalhes. */
+    async relatorioPorMaquina(maquinaId: number, empresaId: string, dataInicio?: string, dataFim?: string) {
+        return this.repo.relatorioPorMaquina(maquinaId, empresaId, dataInicio, dataFim);
+    }
+
     async excluir(id: number, ordemServicoId: number, empresaId: string) {
         await this.confirmarOsExiste(ordemServicoId, empresaId);
         const removeu = await this.repo.excluir(id, ordemServicoId, empresaId);

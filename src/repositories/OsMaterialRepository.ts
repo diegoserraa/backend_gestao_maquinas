@@ -155,4 +155,71 @@ export class OsMaterialRepository {
             evolucaoMensal: evolucaoMensal.rows,
         };
     }
+
+    /** Mesma ideia do relatorio() acima, só que filtrado numa máquina só —
+     * alimenta o card "Material gasto no mês" da tela de detalhes da máquina.
+     * Sem ranking por máquina aqui (não faz sentido rankear 1 item). */
+    async relatorioPorMaquina(maquinaId: number, empresaId: string, dataInicio?: string, dataFim?: string) {
+        const valores: any[] = [empresaId, maquinaId];
+        const condicoes: string[] = [];
+
+        if (dataInicio) {
+            valores.push(dataInicio);
+            condicoes.push(`om.criado_em >= $${valores.length}`);
+        }
+        if (dataFim) {
+            valores.push(dataFim);
+            condicoes.push(`om.criado_em <= $${valores.length}`);
+        }
+
+        const where = condicoes.length ? `AND ${condicoes.join(" AND ")}` : "";
+        const base = `
+            FROM os_materiais om
+            INNER JOIN ordens_servico os ON os.id = om.ordem_servico_id
+            WHERE om.empresa_id = $1 AND os.maquina_id = $2 ${where}
+        `;
+
+        const [resumo, porCategoria, evolucaoMensal] = await Promise.all([
+            pool.query(
+                `
+                SELECT
+                    COALESCE(SUM(om.valor_total), 0) AS total_gasto,
+                    COUNT(*) AS total_itens,
+                    COUNT(DISTINCT om.ordem_servico_id) AS total_os
+                ${base}
+                `,
+                valores
+            ),
+            pool.query(
+                `
+                SELECT
+                    COALESCE(NULLIF(TRIM(om.categoria), ''), 'sem categoria') AS categoria,
+                    COALESCE(SUM(om.valor_total), 0) AS total_gasto,
+                    COUNT(*) AS total_itens
+                ${base}
+                GROUP BY 1
+                ORDER BY total_gasto DESC
+                LIMIT 10
+                `,
+                valores
+            ),
+            pool.query(
+                `
+                SELECT
+                    to_char(date_trunc('month', om.criado_em), 'YYYY-MM') AS mes,
+                    COALESCE(SUM(om.valor_total), 0) AS total_gasto
+                ${base}
+                GROUP BY 1
+                ORDER BY 1 ASC
+                `,
+                valores
+            ),
+        ]);
+
+        return {
+            resumo: resumo.rows[0],
+            porCategoria: porCategoria.rows,
+            evolucaoMensal: evolucaoMensal.rows,
+        };
+    }
 }

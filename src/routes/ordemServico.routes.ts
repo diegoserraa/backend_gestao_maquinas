@@ -31,6 +31,7 @@ ordemServicoRoutes.post("/", exigir("os.criar"), validarBody(osCriarSchema), con
 
 // kpis da tela de detalhes da máquina
 ordemServicoRoutes.get("/maquina/:maquinaId/indicadores", exigir("maquinas.ver"), controller.indicadoresPorMaquina);
+ordemServicoRoutes.get("/maquina/:maquinaId/materiais-resumo", exigir("maquinas.ver"), materiaisController.relatorioPorMaquina);
 
 // ─── Ciclo de vida (só o que o sistema usa) ───────────────────
 // Atribuir: a permissão depende do que se faz (assumir pra si / atribuir a outro / definir externo)
