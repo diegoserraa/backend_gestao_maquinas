@@ -560,12 +560,12 @@ async obterCustos(
 
 
     // =========================
-    // RESUMO GERAL, CUSTO POR MÁQUINA, CUSTO POR TIPO E EVOLUÇÃO MENSAL
+    // RESUMO GERAL, CUSTO POR MÁQUINA, CUSTO POR TIPO, EVOLUÇÃO MENSAL E TOP O.S.
     // =========================
-    // as 4 consultas abaixo não dependem uma da outra — rodar em paralelo (Promise.all)
-    // em vez de em série corta a latência deste endpoint em até 4x sob carga.
+    // as 5 consultas abaixo não dependem uma da outra — rodar em paralelo (Promise.all)
+    // em vez de em série corta a latência deste endpoint em até 5x sob carga.
 
-    const [resumo, maquinas, tipos, evolucao] = await Promise.all([
+    const [resumo, maquinas, tipos, evolucao, topOS] = await Promise.all([
         pool.query(
 
         `
@@ -839,6 +839,36 @@ async obterCustos(
         filtro.valores
 
     ),
+
+    // =========================
+    // TOP 10 O.S. MAIS CARAS
+    // =========================
+    // alimenta o drill-down "Total no período" do card de Custos — o gestor
+    // quer saber não só QUANTO gastou, mas EM QUAL conserto especificamente.
+    pool.query(
+        `
+        SELECT
+            os.id,
+            m.nome AS maquina_nome,
+            os.tipo_manutencao,
+            os.descricao,
+            os.data_resolucao,
+            COALESCE(os.valor_gasto, 0) AS material,
+            COALESCE(os.valor_parceiro, 0) AS terceirizado,
+            COALESCE(os.valor_gasto, 0) + COALESCE(os.valor_parceiro, 0) AS total
+
+        FROM ordens_servico os
+        INNER JOIN maquinas m ON m.id = os.maquina_id
+
+        WHERE os.status = 'FINALIZADA' AND os.empresa_id = $1
+        ${filtro.where}
+        AND (COALESCE(os.valor_gasto, 0) + COALESCE(os.valor_parceiro, 0)) > 0
+
+        ORDER BY total DESC
+        LIMIT 10
+        `,
+        filtro.valores
+    ),
     ]);
 
 
@@ -859,7 +889,10 @@ async obterCustos(
         tipos_manutencao: tipos.rows,
 
 
-        evolucao: evolucao.rows
+        evolucao: evolucao.rows,
+
+
+        topOS: topOS.rows
 
 
     };
