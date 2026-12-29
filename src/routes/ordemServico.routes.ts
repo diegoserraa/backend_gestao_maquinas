@@ -1,13 +1,17 @@
 import { NextFunction, Request, Response, Router } from "express";
 import { validarBody, protegerParamsNumericos } from "../middlewares/validate";
 import { acaoEmOS, escopoOS, exigir, exigirVerOS, permissaoAtribuir } from "../middlewares/permissao";
+import { upload } from "../middlewares/uploadMiddleware";
 import { OrdemServicoRepository } from "../repositories/OrdemServicoRepository";
 import { osCriarSchema, osAtribuirSchema, osFinalizarSchema, osCancelarSchema, osPausarSchema, osIniciarSchema } from "../schemas/ordemServico";
+import { osMateriaisConfirmarSchema } from "../schemas/osMaterial";
 import { OrdemServicoController } from "../controllers/OrdemServicoController";
+import { OsMaterialController } from "../controllers/OsMaterialController";
 
 const ordemServicoRoutes = Router();
 protegerParamsNumericos(ordemServicoRoutes);
 const controller = new OrdemServicoController();
+const materiaisController = new OsMaterialController();
 const osRepo = new OrdemServicoRepository();
 
 // Quem só pode "ver as minhas O.S." não alcança as dos outros nem pelo id direto (responde como se não existisse).
@@ -43,5 +47,12 @@ ordemServicoRoutes.get("/:id/pausas", exigirVerOS, controller.listarPausas);
 ordemServicoRoutes.patch("/:id/finalizar", acaoEmOS("os.finalizar"), validarBody(osFinalizarSchema), controller.finalizar);
 
 ordemServicoRoutes.patch("/:id/cancelar", exigir("os.cancelar"), validarBody(osCancelarSchema), controller.cancelar);
+
+// ─── Materiais (peças/itens comprados, com leitura automática de recibo) ──
+// mesma permissão de finalizar: quem fecha a O.S. é quem registra o que gastou
+ordemServicoRoutes.get("/:id/materiais", exigirVerOS, materiaisController.listar);
+ordemServicoRoutes.post("/:id/materiais/extrair-recibo", acaoEmOS("os.finalizar"), upload.single("foto"), materiaisController.extrairRecibo);
+ordemServicoRoutes.post("/:id/materiais", acaoEmOS("os.finalizar"), validarBody(osMateriaisConfirmarSchema), materiaisController.confirmar);
+ordemServicoRoutes.delete("/:id/materiais/:materialId", acaoEmOS("os.finalizar"), materiaisController.excluir);
 
 export { ordemServicoRoutes };
