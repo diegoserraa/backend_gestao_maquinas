@@ -786,6 +786,22 @@ async obterCustos(
         COALESCE(
             SUM(
                 COALESCE(os.valor_gasto,0)
+            ),
+            0
+        ) AS material,
+
+
+        COALESCE(
+            SUM(
+                COALESCE(os.valor_parceiro,0)
+            ),
+            0
+        ) AS terceirizado,
+
+
+        COALESCE(
+            SUM(
+                COALESCE(os.valor_gasto,0)
                 +
                 COALESCE(os.valor_parceiro,0)
             ),
