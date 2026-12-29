@@ -1,12 +1,14 @@
 import { Router } from "express";
 import { validarBody, protegerParamsNumericos } from "../middlewares/validate";
 import { DashboardController } from "../controllers/DashboardController";
+import { OsMaterialController } from "../controllers/OsMaterialController";
 import { exigir } from "../middlewares/permissao";
 
 const dashboardRoutes = Router();
 protegerParamsNumericos(dashboardRoutes);
 
 const dashboardController = new DashboardController();
+const osMaterialController = new OsMaterialController();
 // dashboard do gestor = indicadores de toda a empresa; os dashboards pessoais (técnico/operador) são só do próprio usuário
 const apenasAdminGestor = exigir("dashboard.ver_gestor");
 
@@ -55,6 +57,14 @@ dashboardRoutes.get(
     "/gestor/custos",
     apenasAdminGestor,
     dashboardController.custos
+);
+
+// mesmo payload do /relatorios/materiais/preview — o widget do dashboard só
+// mostra uma fatia dele (resumo + top categorias), sem precisar duplicar a consulta
+dashboardRoutes.get(
+    "/gestor/materiais",
+    apenasAdminGestor,
+    osMaterialController.relatorio
 );
 
 dashboardRoutes.get(

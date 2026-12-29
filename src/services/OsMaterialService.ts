@@ -67,6 +67,12 @@ export class OsMaterialService {
         return { itens: todos, valor_gasto_atualizado: somaTotal };
     }
 
+    /** Alimenta a página de relatório e o card do dashboard — mesmo payload
+     * pros dois, cada um mostra o quanto quiser dele. */
+    async relatorio(empresaId: string, dataInicio?: string, dataFim?: string) {
+        return this.repo.relatorio(empresaId, dataInicio, dataFim);
+    }
+
     async excluir(id: number, ordemServicoId: number, empresaId: string) {
         await this.confirmarOsExiste(ordemServicoId, empresaId);
         const removeu = await this.repo.excluir(id, ordemServicoId, empresaId);

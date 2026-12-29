@@ -1,10 +1,12 @@
 import { Router } from "express";
 import { exigir, exigirModulo } from "../middlewares/permissao";
 import { RelatorioController } from "../controllers/RelatorioController";
+import { OsMaterialController } from "../controllers/OsMaterialController";
 
 const relatorioRoutes = Router();
 
 const relatorioController = new RelatorioController();
+const osMaterialController = new OsMaterialController();
 
 /* =========================
    HISTÓRICO DE OS
@@ -41,5 +43,10 @@ relatorioRoutes.get("/inspecoes/preview", exigir("relatorios.ver"), exigirModulo
 ========================= */
 relatorioRoutes.get("/epi-estoque", exigir("relatorios.exportar"), exigirModulo("epi"), relatorioController.ExportarEstoqueEpi);
 relatorioRoutes.get("/epi-estoque/preview", exigir("relatorios.ver"), exigirModulo("epi"), relatorioController.previewEstoqueEpi);
+
+/* =========================
+   MATERIAIS (peças/itens de recibo) — quanto foi gasto, em quê, em qual máquina
+========================= */
+relatorioRoutes.get("/materiais/preview", exigir("relatorios.ver"), exigirModulo("os"), osMaterialController.relatorio);
 
 export { relatorioRoutes };

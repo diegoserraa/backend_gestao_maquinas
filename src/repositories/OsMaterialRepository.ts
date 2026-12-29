@@ -66,4 +66,93 @@ export class OsMaterialRepository {
         );
         return (rowCount ?? 0) > 0;
     }
+
+    /** Filtro de período por data de registro do material (quando foi confirmado,
+     * não a data da O.S.) — mesmo espírito do filtro de DashboardRepository, mas
+     * local porque nenhuma outra classe reaproveita esse helper hoje. */
+    private filtroPeriodo(empresaId: string, dataInicio?: string, dataFim?: string) {
+        const valores: any[] = [empresaId];
+        const condicoes: string[] = [];
+
+        if (dataInicio) {
+            valores.push(dataInicio);
+            condicoes.push(`om.criado_em >= $${valores.length}`);
+        }
+        if (dataFim) {
+            valores.push(dataFim);
+            condicoes.push(`om.criado_em <= $${valores.length}`);
+        }
+
+        return { where: condicoes.length ? `AND ${condicoes.join(" AND ")}` : "", valores };
+    }
+
+    /** Resumo + os 3 rankings que alimentam o relatório e o widget do dashboard —
+     * tudo em paralelo, consultas independentes entre si. */
+    async relatorio(empresaId: string, dataInicio?: string, dataFim?: string) {
+        const filtro = this.filtroPeriodo(empresaId, dataInicio, dataFim);
+
+        const [resumo, porCategoria, porMaquina, evolucaoMensal] = await Promise.all([
+            pool.query(
+                `
+                SELECT
+                    COALESCE(SUM(om.valor_total), 0) AS total_gasto,
+                    COUNT(*) AS total_itens,
+                    COUNT(DISTINCT om.ordem_servico_id) AS total_os
+                FROM os_materiais om
+                WHERE om.empresa_id = $1 ${filtro.where}
+                `,
+                filtro.valores
+            ),
+            pool.query(
+                `
+                SELECT
+                    COALESCE(NULLIF(TRIM(om.categoria), ''), 'sem categoria') AS categoria,
+                    COALESCE(SUM(om.valor_total), 0) AS total_gasto,
+                    COUNT(*) AS total_itens
+                FROM os_materiais om
+                WHERE om.empresa_id = $1 ${filtro.where}
+                GROUP BY 1
+                ORDER BY total_gasto DESC
+                LIMIT 10
+                `,
+                filtro.valores
+            ),
+            pool.query(
+                `
+                SELECT
+                    mq.id AS maquina_id,
+                    mq.nome AS maquina_nome,
+                    COALESCE(SUM(om.valor_total), 0) AS total_gasto,
+                    COUNT(*) AS total_itens
+                FROM os_materiais om
+                INNER JOIN ordens_servico os ON os.id = om.ordem_servico_id
+                INNER JOIN maquinas mq ON mq.id = os.maquina_id
+                WHERE om.empresa_id = $1 ${filtro.where}
+                GROUP BY mq.id, mq.nome
+                ORDER BY total_gasto DESC
+                LIMIT 10
+                `,
+                filtro.valores
+            ),
+            pool.query(
+                `
+                SELECT
+                    to_char(date_trunc('month', om.criado_em), 'YYYY-MM') AS mes,
+                    COALESCE(SUM(om.valor_total), 0) AS total_gasto
+                FROM os_materiais om
+                WHERE om.empresa_id = $1 ${filtro.where}
+                GROUP BY 1
+                ORDER BY 1 ASC
+                `,
+                filtro.valores
+            ),
+        ]);
+
+        return {
+            resumo: resumo.rows[0],
+            porCategoria: porCategoria.rows,
+            porMaquina: porMaquina.rows,
+            evolucaoMensal: evolucaoMensal.rows,
+        };
+    }
 }
