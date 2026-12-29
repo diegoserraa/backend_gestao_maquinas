@@ -27,6 +27,25 @@ export class OsMaterialController {
         }
     };
 
+    exportar = async (req: Request, res: Response) => {
+        try {
+            const { dataInicio, dataFim, setorId, maquinaId } = req.query;
+            const arquivo = await this.service.exportar(
+                req.empresaId!,
+                dataInicio as string,
+                dataFim as string,
+                setorId as string,
+                maquinaId as string
+            );
+
+            res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            res.setHeader("Content-Disposition", 'attachment; filename="materiais-utilizados.xlsx"');
+            return res.send(arquivo);
+        } catch (e: any) {
+            return this.tratarErro(e, res, "Erro ao exportar relatório de materiais");
+        }
+    };
+
     relatorioPorMaquina = async (req: Request, res: Response) => {
         try {
             const { dataInicio, dataFim } = req.query;

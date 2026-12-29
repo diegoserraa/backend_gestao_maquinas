@@ -48,5 +48,6 @@ relatorioRoutes.get("/epi-estoque/preview", exigir("relatorios.ver"), exigirModu
    MATERIAIS (peças/itens de recibo) — quanto foi gasto, em quê, em qual máquina
 ========================= */
 relatorioRoutes.get("/materiais/preview", exigir("relatorios.ver"), exigirModulo("os"), osMaterialController.relatorio);
+relatorioRoutes.get("/materiais/export", exigir("relatorios.exportar"), exigirModulo("os"), osMaterialController.exportar);
 
 export { relatorioRoutes };
