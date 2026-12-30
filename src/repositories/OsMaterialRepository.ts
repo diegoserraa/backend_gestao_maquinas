@@ -135,7 +135,7 @@ export class OsMaterialRepository {
         }
         if (dataFim) {
             valores.push(dataFim);
-            condicoes.push(`mu.data_ref <= $${valores.length}`);
+            condicoes.push(`mu.data_ref < ($${valores.length}::date + INTERVAL '1 day')`);
         }
 
         const where = condicoes.length ? `AND ${condicoes.join(" AND ")}` : "";
@@ -221,7 +221,7 @@ export class OsMaterialRepository {
         }
         if (dataFim) {
             valores.push(dataFim);
-            condicoes.push(`mu.data_ref <= $${valores.length}`);
+            condicoes.push(`mu.data_ref < ($${valores.length}::date + INTERVAL '1 day')`);
         }
 
         const where = condicoes.length ? `AND ${condicoes.join(" AND ")}` : "";

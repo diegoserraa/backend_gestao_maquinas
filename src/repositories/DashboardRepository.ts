@@ -35,7 +35,7 @@ export class DashboardRepository {
             valores.push(dataFim);
 
             filtros.push(
-                `${campo} <= $${valores.length}`
+                `${campo} < ($${valores.length}::date + INTERVAL '1 day')`
             );
 
         }
