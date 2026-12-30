@@ -58,6 +58,14 @@ export interface SugestaoIA {
     fontes: { titulo: string; url: string }[];
 }
 
+// o modelo às vezes "cita a si mesmo" e devolve o texto já entre aspas
+// literais (ex.: `"\"Bloquear a energia...\""`) — tira esse par redundante
+// pra não aparecer aspas sobrando no meio da frase na tela.
+function semAspasSobrando(texto: string): string {
+    const t = texto.trim();
+    return t.length >= 2 && t.startsWith('"') && t.endsWith('"') ? t.slice(1, -1).trim() : t;
+}
+
 function formatarData(data?: string | Date | null): string {
     if (!data) return "data desconhecida";
     const d = new Date(data);
@@ -170,11 +178,11 @@ Se for útil, pesquise na web (manuais técnicos, boletins do fabricante, fórun
         }
 
         return {
-            causas_provaveis: Array.isArray(dados.causas_provaveis) ? dados.causas_provaveis.map(String) : [],
-            passos_recomendados: Array.isArray(dados.passos_recomendados) ? dados.passos_recomendados.map(String) : [],
-            pecas_possiveis: Array.isArray(dados.pecas_possiveis) ? dados.pecas_possiveis.map(String) : [],
-            observacao_seguranca: dados.observacao_seguranca ? String(dados.observacao_seguranca) : null,
-            baseado_no_historico: dados.baseado_no_historico ? String(dados.baseado_no_historico) : null,
+            causas_provaveis: Array.isArray(dados.causas_provaveis) ? dados.causas_provaveis.map((v) => semAspasSobrando(String(v))) : [],
+            passos_recomendados: Array.isArray(dados.passos_recomendados) ? dados.passos_recomendados.map((v) => semAspasSobrando(String(v))) : [],
+            pecas_possiveis: Array.isArray(dados.pecas_possiveis) ? dados.pecas_possiveis.map((v) => semAspasSobrando(String(v))) : [],
+            observacao_seguranca: dados.observacao_seguranca ? semAspasSobrando(String(dados.observacao_seguranca)) : null,
+            baseado_no_historico: dados.baseado_no_historico ? semAspasSobrando(String(dados.baseado_no_historico)) : null,
             fontes,
         };
     }
