@@ -27,7 +27,7 @@ export class RelatorioService {
     filtros: FiltrosRelatorioOS
   ): Promise<ExcelJS.Buffer> {
 
-    const dados =
+    const { itens: dados } =
       await this.repository.historicoOrdensServico(
         filtros
       );
@@ -973,7 +973,7 @@ export class RelatorioService {
     filtros: FiltrosRelatorioAlerta
   ): Promise<ExcelJS.Buffer> {
 
-    const dados =
+    const { itens: dados } =
       await this.repository.alertasDeMonitoramento(
         filtros
       );
@@ -1115,12 +1115,16 @@ export class RelatorioService {
   }
 
   async previewInspecoes(filtros: FiltrosRelatorioInspecao) {
-    const dados = await this.repository.inspecoesRealizadas(filtros);
-    return dados.map((item) => ({ ...item, situacao: this.calcularSituacao(item) }));
+    const { itens, totalItens } = await this.repository.inspecoesRealizadas(filtros);
+    return {
+      itens: itens.map((item) => ({ ...item, situacao: this.calcularSituacao(item) })),
+      totalItens,
+    };
   }
 
   async ExportarInspecoes(filtros: FiltrosRelatorioInspecao): Promise<ExcelJS.Buffer> {
-    const dados = (await this.repository.inspecoesRealizadas(filtros)).map((item) => ({
+    const { itens } = await this.repository.inspecoesRealizadas(filtros);
+    const dados = itens.map((item) => ({
       ...item,
       situacao: this.calcularSituacao(item),
     }));

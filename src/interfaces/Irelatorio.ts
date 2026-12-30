@@ -1,4 +1,21 @@
-export interface FiltrosRelatorioOS {
+/** Paginação de tela — opcional: quando omitida, o método devolve TUDO sem
+ * LIMIT/OFFSET (usado pela exportação em Excel, que precisa do relatório
+ * inteiro, nunca só da página visível). */
+export interface FiltrosPaginacao {
+  pagina?: number;
+  porPagina?: number;
+}
+
+/** Retorno padrão de todo método paginável: os itens da página pedida (ou
+ * todos, se a paginação não foi pedida) + o total de linhas que o filtro
+ * encontra no banco (pra calcular quantas páginas existem). totalItens
+ * nunca é limitado pela página — sempre reflete o filtro inteiro. */
+export interface Paginado<T> {
+  itens: T[];
+  totalItens: number;
+}
+
+export interface FiltrosRelatorioOS extends FiltrosPaginacao {
   empresaId: string;
   dataInicial?: string;
   dataFinal?: string;
@@ -10,7 +27,7 @@ export interface FiltrosRelatorioOS {
   apenasParada?: boolean;
 }
 
-export interface FiltrosRelatorioMaquina {
+export interface FiltrosRelatorioMaquina extends FiltrosPaginacao {
   empresaId: string;
   dataInicial?: string;
   dataFinal?: string;
@@ -45,7 +62,7 @@ export interface RelatorioOS {
   tempo_parado_segundos: number | null;
 }
 
-export interface FiltrosRelatorioTecnico {
+export interface FiltrosRelatorioTecnico extends FiltrosPaginacao {
   empresaId: string;
   dataInicial?: string;
   dataFinal?: string;

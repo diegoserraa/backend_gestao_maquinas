@@ -227,7 +227,7 @@ export class RelatorioController {
     res: Response
   ) => {
 
-    const { dataInicial, dataFinal, setorId, maquinaId } = req.query;
+    const { dataInicial, dataFinal, setorId, maquinaId, pagina, porPagina } = req.query;
 
     const filtros = {
       empresaId: req.empresaId!,
@@ -235,12 +235,17 @@ export class RelatorioController {
       dataFinal: dataFinal ? String(dataFinal) : undefined,
       setorId: setorId !== undefined && setorId !== null ? Number(setorId) : undefined,
       maquinaId: maquinaId !== undefined && maquinaId !== null ? Number(maquinaId) : undefined,
+      pagina: pagina !== undefined ? Number(pagina) : undefined,
+      porPagina: porPagina !== undefined ? Number(porPagina) : undefined,
     };
 
     const dados =
       await this.service.previewAlertasMonitoramento(filtros);
 
-    return res.json(dados);
+    // compatível com quem ainda não pediu paginação (manda array puro, como
+    // sempre mandou); só devolve {itens, totalItens} pra quem efetivamente
+    // pediu uma página (porPagina informado)
+    return res.json(filtros.porPagina ? dados : dados.itens);
   };
 
 
@@ -261,6 +266,8 @@ export class RelatorioController {
       status,
       tipoManutencao,
       apenasParada,
+      pagina,
+      porPagina,
     } = req.query;
 
     const filtros = {
@@ -294,6 +301,10 @@ export class RelatorioController {
         : undefined,
 
       apenasParada: apenasParada === "true",
+
+      pagina: pagina !== undefined ? Number(pagina) : undefined,
+
+      porPagina: porPagina !== undefined ? Number(porPagina) : undefined,
     };
 
     const dados =
@@ -301,7 +312,10 @@ export class RelatorioController {
         filtros
       );
 
-    return res.json(dados);
+    // compatível com quem ainda não pediu paginação (manda array puro, como
+    // sempre mandou); só devolve {itens, totalItens} pra quem efetivamente
+    // pediu uma página (porPagina informado)
+    return res.json(filtros.porPagina ? dados : dados.itens);
   };
 
 
@@ -383,7 +397,7 @@ export class RelatorioController {
   };
 
   previewInspecoes = async (req: Request, res: Response) => {
-    const { dataInicial, dataFinal, setorId, maquinaId } = req.query;
+    const { dataInicial, dataFinal, setorId, maquinaId, pagina, porPagina } = req.query;
 
     const filtros = {
       empresaId: req.empresaId!,
@@ -391,11 +405,16 @@ export class RelatorioController {
       dataFinal: dataFinal ? String(dataFinal) : undefined,
       setorId: setorId !== undefined && setorId !== null ? Number(setorId) : undefined,
       maquinaId: maquinaId !== undefined && maquinaId !== null ? Number(maquinaId) : undefined,
+      pagina: pagina !== undefined ? Number(pagina) : undefined,
+      porPagina: porPagina !== undefined ? Number(porPagina) : undefined,
     };
 
     const dados = await this.service.previewInspecoes(filtros);
 
-    return res.json(dados);
+    // compatível com quem ainda não pediu paginação (manda array puro, como
+    // sempre mandou); só devolve {itens, totalItens} pra quem efetivamente
+    // pediu uma página (porPagina informado)
+    return res.json(filtros.porPagina ? dados : dados.itens);
   };
 
   /* =====================================================

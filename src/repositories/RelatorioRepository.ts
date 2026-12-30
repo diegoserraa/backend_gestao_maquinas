@@ -13,10 +13,46 @@ import {
   RelatorioAlertaMonitoramento,
   RelatorioInspecao,
   RelatorioEstoqueEpiItem,
+  Paginado,
 } from "../interfaces/Irelatorio";
 
 
 export class RelatorioRepository {
+
+  /** Monta o fragmento "LIMIT/OFFSET" + os params extras pra paginação de
+   * tela. Sem porPagina (ex.: exportação em Excel), devolve tudo sem limite —
+   * a paginação é só uma conveniência de exibição, nunca deve esconder linha
+   * nenhuma do export. Teto de 200/página pra não deixar o front pedir uma
+   * página absurdamente grande sem querer. */
+  private paginar(params: any[], pagina?: number, porPagina?: number) {
+    if (!porPagina) {
+      return { sqlLimite: "", paramsConsulta: params };
+    }
+
+    const paginaSegura = Math.max(1, Math.floor(pagina ?? 1));
+    const limite = Math.max(1, Math.min(Math.floor(porPagina), 200));
+    const offset = (paginaSegura - 1) * limite;
+
+    const paramsConsulta = [...params, limite, offset];
+    const sqlLimite = `LIMIT $${paramsConsulta.length - 1} OFFSET $${paramsConsulta.length}`;
+
+    return { sqlLimite, paramsConsulta };
+  }
+
+  /** COUNT(*) com o mesmo FROM/JOIN/WHERE da consulta principal (sem os
+   * params de paginação) — pra o front saber quantas páginas existem sem
+   * nunca ter buscado o relatório inteiro. */
+  private async contarTotal(
+    fromEWhere: string,
+    params: any[],
+    expressaoContagem = "COUNT(*)"
+  ): Promise<number> {
+    const { rows } = await pool.query(
+      `SELECT ${expressaoContagem} AS total ${fromEWhere}`,
+      params
+    );
+    return Number(rows[0].total);
+  }
 
 
   /* =====================================================
@@ -26,7 +62,7 @@ export class RelatorioRepository {
 
   async historicoOrdensServico(
     filtros: FiltrosRelatorioOS
-  ): Promise<RelatorioOS[]> {
+  ): Promise<Paginado<RelatorioOS>> {
 
     const params: any[] = [filtros.empresaId];
 
@@ -180,13 +216,26 @@ export class RelatorioRepository {
         ? `WHERE ${conditions.join(" AND ")}`
         : "";
 
+    const fromEWhere = `
+      FROM ordens_servico os
+      INNER JOIN maquinas m ON m.id = os.maquina_id
+      LEFT JOIN setores s ON s.id = m.setor_id
+      ${where}
+    `;
+
 
     /* =========================
        CONSULTA
     ========================= */
 
-    const { rows } =
-      await pool.query(
+    const { sqlLimite, paramsConsulta } = this.paginar(
+      params,
+      filtros.pagina,
+      filtros.porPagina
+    );
+
+    const [{ rows }, totalItens] = await Promise.all([
+      pool.query(
 
         `
 
@@ -280,14 +329,20 @@ export class RelatorioRepository {
         ORDER BY
           os.data_abertura DESC
 
+        ${sqlLimite}
+
         `,
 
-        params
+        paramsConsulta
 
-      );
+      ),
+      sqlLimite ? this.contarTotal(fromEWhere, params) : Promise.resolve(0),
+    ]);
 
-
-    return rows;
+    return {
+      itens: rows,
+      totalItens: sqlLimite ? totalItens : rows.length,
+    };
 
   }
 
@@ -912,7 +967,7 @@ export class RelatorioRepository {
 
   async alertasDeMonitoramento(
     filtros: FiltrosRelatorioAlerta
-  ): Promise<RelatorioAlertaMonitoramento[]> {
+  ): Promise<Paginado<RelatorioAlertaMonitoramento>> {
 
     const params: any[] = [filtros.empresaId];
     const conditions: string[] = [`a.empresa_id = $1`];
@@ -944,41 +999,57 @@ export class RelatorioRepository {
 
     const where = `WHERE ${conditions.join(" AND ")}`;
 
-    const { rows } = await pool.query(
-      `
-      SELECT
-
-        a.id,
-        a.maquina_id,
-        m.nome AS maquina_nome,
-        s.nome AS setor_nome,
-
-        a.chave,
-        a.nivel,
-        a.valor,
-        a.limite,
-        a.status,
-        a.detalhe,
-        a.ordem_servico_id,
-
-        a.aberto_em,
-        a.resolvido_em,
-
-        EXTRACT(EPOCH FROM (COALESCE(a.resolvido_em, NOW()) - a.aberto_em)) AS duracao_segundos
-
+    const fromEWhere = `
       FROM telemetria_alertas a
-
       JOIN maquinas m ON m.id = a.maquina_id
       LEFT JOIN setores s ON s.id = m.setor_id
-
       ${where}
+    `;
 
-      ORDER BY a.aberto_em DESC
-      `,
-      params
+    const { sqlLimite, paramsConsulta } = this.paginar(
+      params,
+      filtros.pagina,
+      filtros.porPagina
     );
 
-    return rows;
+    const [{ rows }, totalItens] = await Promise.all([
+      pool.query(
+        `
+        SELECT
+
+          a.id,
+          a.maquina_id,
+          m.nome AS maquina_nome,
+          s.nome AS setor_nome,
+
+          a.chave,
+          a.nivel,
+          a.valor,
+          a.limite,
+          a.status,
+          a.detalhe,
+          a.ordem_servico_id,
+
+          a.aberto_em,
+          a.resolvido_em,
+
+          EXTRACT(EPOCH FROM (COALESCE(a.resolvido_em, NOW()) - a.aberto_em)) AS duracao_segundos
+
+        ${fromEWhere}
+
+        ORDER BY a.aberto_em DESC
+
+        ${sqlLimite}
+        `,
+        paramsConsulta
+      ),
+      sqlLimite ? this.contarTotal(fromEWhere, params) : Promise.resolve(0),
+    ]);
+
+    return {
+      itens: rows,
+      totalItens: sqlLimite ? totalItens : rows.length,
+    };
   }
 
 
@@ -989,7 +1060,7 @@ export class RelatorioRepository {
 
   async inspecoesRealizadas(
     filtros: FiltrosRelatorioInspecao
-  ): Promise<RelatorioInspecao[]> {
+  ): Promise<Paginado<RelatorioInspecao>> {
 
     const params: any[] = [filtros.empresaId];
     const conditions: string[] = [`i.empresa_id = $1`];
@@ -1021,7 +1092,24 @@ export class RelatorioRepository {
 
     const where = `WHERE ${conditions.join(" AND ")}`;
 
-    const { rows } = await pool.query(
+    const fromEWhere = `
+      FROM inspecoes i
+      JOIN maquinas m ON m.id = i.maquina_id
+      LEFT JOIN setores s ON s.id = m.setor_id
+      LEFT JOIN usuarios u ON u.id = i.tecnico_id
+      LEFT JOIN inspecao_respostas r ON r.inspecao_id = i.id
+      LEFT JOIN ordens_servico os ON os.id = r.ordem_servico_id
+      ${where}
+    `;
+
+    const { sqlLimite, paramsConsulta } = this.paginar(
+      params,
+      filtros.pagina,
+      filtros.porPagina
+    );
+
+    const [{ rows }, totalItens] = await Promise.all([
+      pool.query(
       `
       SELECT
 
@@ -1054,23 +1142,26 @@ export class RelatorioRepository {
           '; ' ORDER BY r.id
         ) AS itens_reprovados
 
-      FROM inspecoes i
-
-      JOIN maquinas m ON m.id = i.maquina_id
-      LEFT JOIN setores s ON s.id = m.setor_id
-      LEFT JOIN usuarios u ON u.id = i.tecnico_id
-      LEFT JOIN inspecao_respostas r ON r.inspecao_id = i.id
-      LEFT JOIN ordens_servico os ON os.id = r.ordem_servico_id
-
-      ${where}
+      ${fromEWhere}
 
       GROUP BY i.id, m.nome, s.nome, i.modelo_nome, u.nome, i.criado_em
       ORDER BY i.criado_em DESC
-      `,
-      params
-    );
 
-    return rows;
+      ${sqlLimite}
+      `,
+      paramsConsulta
+      ),
+      // COUNT(DISTINCT i.id) em vez de COUNT(*) porque o fromEWhere faz JOIN
+      // com inspecao_respostas/ordens_servico — uma inspeção pode "abrir"
+      // várias linhas antes do GROUP BY, e aqui queremos o total de
+      // INSPEÇÕES (a unidade de paginação), não de linhas intermediárias.
+      sqlLimite ? this.contarTotal(fromEWhere, params, "COUNT(DISTINCT i.id)") : Promise.resolve(0),
+    ]);
+
+    return {
+      itens: rows,
+      totalItens: sqlLimite ? totalItens : rows.length,
+    };
   }
 
   /* =====================================================

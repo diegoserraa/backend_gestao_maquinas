@@ -165,7 +165,6 @@ export class OsMaterialRepository {
                 WHERE 1=1 ${where}
                 GROUP BY 1
                 ORDER BY total_gasto DESC
-                LIMIT 10
                 `,
                 valores
             ),
@@ -181,7 +180,6 @@ export class OsMaterialRepository {
                 WHERE 1=1 ${where}
                 GROUP BY mu.maquina_id, mu.maquina_nome
                 ORDER BY total_gasto DESC
-                LIMIT 10
                 `,
                 valores
             ),
@@ -251,7 +249,6 @@ export class OsMaterialRepository {
                 WHERE 1=1 ${where}
                 GROUP BY 1
                 ORDER BY total_gasto DESC
-                LIMIT 10
                 `,
                 valores
             ),
