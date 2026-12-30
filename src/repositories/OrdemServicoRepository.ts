@@ -47,6 +47,32 @@ export class OrdemServicoRepository {
     return rows[0] ?? null;
   }
 
+  /** Últimas O.S. FINALIZADAs da mesma máquina (exclui a atual) — vira
+   * contexto da sugestão por IA: o que já foi feito/resolvido nessa máquina
+   * antes ajuda a sugerir causa provável e solução pro problema novo. */
+  async historicoFinalizadasPorMaquina(
+    maquinaId: number,
+    empresaId: string,
+    excluirId: number,
+    limite = 5
+  ): Promise<Pick<IOrdemServico, "id" | "descricao" | "resolucao" | "tipo_manutencao" | "prioridade" | "data_resolucao">[]> {
+    const { rows } = await pool.query(
+      `
+      SELECT id, descricao, resolucao, tipo_manutencao, prioridade, data_resolucao
+      FROM ordens_servico
+      WHERE maquina_id = $1
+        AND empresa_id = $2
+        AND id != $3
+        AND status = 'FINALIZADA'
+        AND resolucao IS NOT NULL
+      ORDER BY data_resolucao DESC
+      LIMIT $4
+      `,
+      [maquinaId, empresaId, excluirId, limite]
+    );
+    return rows;
+  }
+
   /** Usado só quando a O.S. veio de um item reprovado na Inspeção, pra
    * exigir foto de fechamento antes de deixar finalizar. */
   async temAnexoFechamento(osId: number): Promise<boolean> {

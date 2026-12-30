@@ -10,6 +10,7 @@ import { NotificacaoSistemaService } from "../services/notificacaoSistemaService
 import { NotificacaoService } from "../services/NotificacaoService";
 import { PushNotificationService } from "../services/PushNotificationService";
 import { MaquinaRepository } from "../repositories/MaquinaRepository";
+import { SugestaoIAService } from "../services/SugestaoIAService";
 
 
 const ordemServicoRepository =
@@ -37,9 +38,12 @@ const ordemServicoService =
   );
 
 
+const sugestaoIAService = new SugestaoIAService();
+
 export class OrdemServicoController {
 
   private service = ordemServicoService;
+  private sugestaoIA = sugestaoIAService;
 
 
   listar = async (req: Request, res: Response) => {
@@ -65,6 +69,21 @@ export class OrdemServicoController {
       );
 
     return res.json(os);
+
+  };
+
+
+  // sob demanda (botão "Gerar sugestão" na tela) — nunca automático, cada
+  // chamada custa uma requisição à API da Anthropic (+ buscas na web)
+  gerarSugestaoIA = async (req: Request, res: Response) => {
+
+    const sugestao =
+      await this.sugestaoIA.gerar(
+        Number(req.params.id),
+        req.empresaId!
+      );
+
+    return res.json(sugestao);
 
   };
 

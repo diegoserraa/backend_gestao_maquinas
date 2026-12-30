@@ -27,6 +27,7 @@ ordemServicoRoutes.param("id", async (req: Request, res: Response, next: NextFun
 // ─── Consulta e abertura ──────────────────────────────────────
 ordemServicoRoutes.get("/", exigirVerOS, controller.listar);
 ordemServicoRoutes.get("/:id", exigirVerOS, controller.buscarPorId);
+ordemServicoRoutes.post("/:id/sugestao-ia", exigirVerOS, controller.gerarSugestaoIA);
 ordemServicoRoutes.post("/", exigir("os.criar"), validarBody(osCriarSchema), controller.criar);
 
 // kpis da tela de detalhes da máquina
