@@ -79,7 +79,6 @@ export interface SugestaoIA {
     passos_recomendados: ItemSugestao[];
     pecas_possiveis: string[];
     observacao_seguranca: string | null;
-    fontes: { titulo: string; url: string }[];
     materiais_recorrentes: { descricao: string; vezes: number }[];
 }
 
@@ -195,20 +194,6 @@ Pra cada causa provável e cada passo recomendado, marque a origem ("historico" 
             observacao_seguranca?: string | null;
         };
 
-        // fontes citadas — coleta todo resultado de busca na web que a API
-        // trouxe nessa resposta, pra mostrar a origem da sugestão (confiança)
-        const fontes: { titulo: string; url: string }[] = [];
-        for (const bloco of resposta.content) {
-            if (bloco.type !== "web_search_tool_result") continue;
-            const conteudo = (bloco as any).content;
-            if (!Array.isArray(conteudo)) continue; // erro de busca — sem resultado, ignora
-            for (const resultado of conteudo) {
-                if (resultado?.type === "web_search_result" && resultado.url) {
-                    fontes.push({ titulo: resultado.title || resultado.url, url: resultado.url });
-                }
-            }
-        }
-
         function normalizarItemComOrigem(v: unknown): ItemSugestao {
             if (v && typeof v === "object" && "texto" in v) {
                 const obj = v as { texto?: unknown; origem?: unknown };
@@ -225,7 +210,6 @@ Pra cada causa provável e cada passo recomendado, marque a origem ("historico" 
             pecas_possiveis: Array.isArray(dados.pecas_possiveis) ? dados.pecas_possiveis.map((v) => semAspasSobrando(String(v))) : [],
             observacao_seguranca: dados.observacao_seguranca ? semAspasSobrando(String(dados.observacao_seguranca)) : null,
             materiais_recorrentes: materiaisRecorrentes.map((m) => ({ descricao: m.descricao, vezes: m.vezes })),
-            fontes,
         };
     }
 }
