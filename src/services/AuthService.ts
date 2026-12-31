@@ -6,6 +6,12 @@ import { invalido } from "../utils/erros";
 import { gerarToken } from "../utils/token";
 import { EmpresaAdminRepository } from "../repositories/EmpresaAdminRepository";
 
+// hash fixo (sem senha real por trás) só pra gastar o mesmo tempo de CPU
+// que um bcrypt.compare de verdade gastaria — sem isso, e-mail inexistente
+// respondia bem mais rápido que senha errada, e esse tempo de resposta
+// por si só já dizia pra um atacante quais e-mails existem no sistema.
+const HASH_FICTICIO = "$2b$10$CwTycUXWue0Thq9StjUM0uJ8Y0/6GVLXW9qfP/RFP0J0q9ZzCt3Gy";
+
 export class AuthService {
 
     private repo = new UsuarioRepository();
@@ -18,6 +24,7 @@ export class AuthService {
         const user = await this.repo.buscarPorEmail(email);
 
         if (!user) {
+            await bcrypt.compare(senha, HASH_FICTICIO);
             logger.warn({ email }, "login falhou: usuário não existe");
             throw new Error("Usuário ou senha inválidos");
         }

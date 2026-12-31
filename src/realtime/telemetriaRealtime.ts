@@ -41,7 +41,7 @@ function autenticar(url: string): TokenPayload | null {
     try {
         const token = new URL(url, "http://localhost").searchParams.get("token");
         if (!token) return null;
-        return jwt.verify(token, process.env.JWT_SECRET as string) as TokenPayload;
+        return jwt.verify(token, process.env.JWT_SECRET as string, { algorithms: ["HS256"] }) as TokenPayload;
     } catch {
         return null;
     }

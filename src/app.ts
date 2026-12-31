@@ -93,6 +93,12 @@ app.use(carregarPerfil);
 
 app.use(router);
 
+// rota que não existe — sem isso o Express respondia com a página padrão
+// em HTML ("Cannot GET /...") em vez de JSON, inconsistente com o resto da API
+app.use((_req: Request, res: Response) => {
+  res.status(404).json({ message: "Rota não encontrada" });
+});
+
 // Handler de erro global — vários controllers não tratam erro (ex.:
 // buscarPorId de vários recursos), e sem isso o Express devolve a página
 // de erro padrão em HTML com o stack trace completo (caminho de arquivo,

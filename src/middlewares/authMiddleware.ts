@@ -13,7 +13,10 @@ export function authMiddleware(req: Request, res: Response, next: NextFunction) 
     const token = header.split(" ")[1];
 
     try {
-        const decoded = jwt.verify(token, process.env.JWT_SECRET as string) as TokenPayload;
+        // fixa o algoritmo (nunca aceita "none" nem deixa o header do token
+        // escolher) — defesa em profundidade contra confusão de algoritmo,
+        // mesmo não tendo hoje nenhuma chave assimétrica no sistema
+        const decoded = jwt.verify(token, process.env.JWT_SECRET as string, { algorithms: ["HS256"] }) as TokenPayload;
 
         req.user = decoded;
         req.empresaId = decoded.empresa_id;
