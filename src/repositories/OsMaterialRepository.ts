@@ -67,6 +67,36 @@ export class OsMaterialRepository {
         return (rowCount ?? 0) > 0;
     }
 
+    /** Materiais que já se repetiram nessa máquina (outras O.S., >= 2 vezes) —
+     * agrupa por descrição normalizada (minúsculo/sem espaço nas pontas) pra
+     * não separar "Rolamento 6205" de "rolamento 6205 ", mas mostra a grafia
+     * mais recente. Alimenta a Sugestão por IA (peça que troca toda hora é
+     * sinal de causa raiz não resolvida, não só desgaste normal). */
+    async materiaisRecorrentesPorMaquina(
+        maquinaId: number,
+        empresaId: string,
+        excluirOsId: number,
+        limite = 5
+    ): Promise<{ descricao: string; vezes: number; ultima_vez: string }[]> {
+        const { rows } = await pool.query(
+            `
+            SELECT
+                (ARRAY_AGG(om.descricao ORDER BY om.criado_em DESC))[1] AS descricao,
+                COUNT(*)::int AS vezes,
+                MAX(om.criado_em) AS ultima_vez
+            FROM os_materiais om
+            INNER JOIN ordens_servico os ON os.id = om.ordem_servico_id
+            WHERE os.maquina_id = $1 AND om.empresa_id = $2 AND os.id != $3
+            GROUP BY LOWER(TRIM(om.descricao))
+            HAVING COUNT(*) >= 2
+            ORDER BY COUNT(*) DESC, MAX(om.criado_em) DESC
+            LIMIT $4
+            `,
+            [maquinaId, empresaId, excluirOsId, limite]
+        );
+        return rows;
+    }
+
     /** Base de material "unificada": une os itens com nota anexada
      * (os_materiais, um por linha do recibo) com as O.S. que têm um
      * valor_gasto lançado na mão e NENHUM item registrado (sem nota) —
